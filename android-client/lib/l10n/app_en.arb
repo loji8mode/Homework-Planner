@@ -1,0 +1,252 @@
+{
+  "@@locale": "en",
+  "navHomework": "Homework",
+  "homeworkHeading": "Homework",
+  "navSchedule": "Schedule",
+  "navSources": "Sources",
+  "navSettings": "Settings",
+  "language": "Language",
+  "systemDefault": "System default",
+  "ukrainian": "Українська",
+  "english": "English",
+  "languageSaveError": "Could not save the language preference.",
+  "synchronization": "Synchronization",
+  "synchronizationDescription": "PC server, connection checks and sync controls",
+  "toPrepare": "To prepare",
+  "readyToSubmit": "Ready to submit",
+  "academicEvents": "Academic events",
+  "needsVerification": "Needs verification",
+  "needsPreparation": "Needs preparation",
+  "academicEvent": "Academic event",
+  "submitted": "Submitted",
+  "completed": "Completed",
+  "cancelled": "Cancelled",
+  "todo": "To do",
+  "all": "All",
+  "searchHomework": "Search homework",
+  "closeSearch": "Close search",
+  "searchHomeworkHint": "Title, subject or description",
+  "filtersAndSorting": "Filters and sorting",
+  "sortBy": "Sort by",
+  "deadline": "Deadline",
+  "subject": "Subject",
+  "personalStatus": "Personal status",
+  "recent": "Recently added or updated",
+  "recordType": "Record type",
+  "assignment": "Assignment",
+  "source": "Source",
+  "telegram": "Telegram",
+  "website": "Website",
+  "noSource": "No source",
+  "completedOrSubmitted": "Completed or submitted",
+  "include": "Include",
+  "hide": "Hide",
+  "useCurrentView": "Use current view",
+  "any": "Any",
+  "reset": "Reset",
+  "resetFilters": "Reset filters",
+  "cancel": "Cancel",
+  "apply": "Apply",
+  "overdue": "Overdue",
+  "pastDeadline": "Past deadline",
+  "today": "Today",
+  "tomorrow": "Tomorrow",
+  "thisWeek": "This week",
+  "later": "Later",
+  "noDeadline": "No deadline",
+  "pastEvents": "Past events",
+  "closed": "Closed",
+  "noMatchingHomework": "No matching homework",
+  "noMatchingHomeworkHint": "Try a different search or reset the filters.",
+  "nothingToDo": "Nothing to do right now",
+  "nothingToVerify": "Nothing to verify",
+  "noHomeworkYet": "No homework yet",
+  "checkImported": "Review Needs verification to check imported records.",
+  "newAssignments": "New assignments and upcoming events will appear here.",
+  "unknownStatusHint": "Imported records with an unknown status will appear here.",
+  "addOrSync": "Add a task or open Synchronization in Settings.",
+  "taskActions": "Task actions",
+  "markReady": "Mark ready to submit",
+  "markSubmitted": "Mark submitted",
+  "markCompleted": "Mark completed",
+  "reopenTask": "Reopen task",
+  "selectSubjects": "Select subjects",
+  "allSubjects": "All subjects",
+  "unknownSubject": "Unknown subject",
+  "searchSubjects": "Search subjects",
+  "noMatchingSubjects": "No matching subjects",
+  "clearSubjects": "Clear subject filter",
+  "subjectCountsHint": "Counts reflect the current view and other filters.",
+  "subjectsSelected": "{count, plural, one{{count} subject selected} other{{count} subjects selected}}",
+  "@subjectsSelected": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "homeworkCount": "{count, plural, one{{count} record} other{{count} records}}",
+  "@homeworkCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "overdueBy": "{days, plural, one{Overdue by {days} day} other{Overdue by {days} days}}",
+  "@overdueBy": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "setupTitle": "Set up your semester",
+  "setupSubjectHint": "Add your subjects. You can edit names and aliases any time.",
+  "setupBellHint": "Set the first start time and the length of classes and breaks.",
+  "setupWeekHint": "Choose a subject for each class slot.",
+  "setupSummaryHint": "Your schedule works offline. Connect sources whenever you are ready.",
+  "finishSetup": "Finish setup",
+  "continueSetup": "Continue",
+  "setupStep": "Step {step} of 4",
+  "@setupStep": {
+    "placeholders": {
+      "step": {
+        "type": "int"
+      }
+    }
+  },
+  "reviewSchedule": "Review your imported setup",
+  "legacyNote": "Earlier classes keep their original times. Add a bell schedule to use numbered slots.",
+  "legacyUnplaced": "Earlier classes without a matching slot",
+  "subjectsTitle": "Subjects",
+  "addSubject": "Add subject",
+  "editSubject": "Edit subject",
+  "subjectName": "Subject name",
+  "aliasesLabel": "Aliases, separated by commas",
+  "subjectConflict": "Use a unique name and aliases (up to 12).",
+  "subjectColor": "Subject color",
+  "noColor": "No color",
+  "archiveSubject": "Archive subject",
+  "restoreSubject": "Restore subject",
+  "archivedSubject": "Archived",
+  "chooseSubject": "Select subject",
+  "vacantSlot": "Empty slot",
+  "emptySlot": "Leave empty",
+  "lesson": "Class",
+  "breakLabel": "Break",
+  "bellSchedules": "Bell schedules",
+  "addProfile": "Add bell schedule",
+  "editProfile": "Bell schedule",
+  "profileName": "Schedule name",
+  "defaultProfile": "Set as default",
+  "normalProfile": "Default schedule",
+  "duplicateProfile": "Duplicate",
+  "firstStart": "First class starts",
+  "slotCount": "Classes per day",
+  "durationMinutes": "Minutes",
+  "endTime": "End time",
+  "bulkTimes": "Apply durations",
+  "lessonMinutes": "Class duration (min)",
+  "breakMinutes": "Break duration (min)",
+  "invalidTimes": "Enter valid times and positive class durations within one day.",
+  "weeklyTimetable": "Weekly timetable",
+  "editSchedule": "Edit schedule",
+  "lessonRegular": "Regular class",
+  "lessonLecture": "Lecture",
+  "lessonPractical": "Practical",
+  "reviewScheduleDeadline": "Check which lesson the preparation or submission is due for.",
+  "lessonWeekly": "Every week",
+  "lessonAlternate": "Alternate by week",
+  "noLessonSlot": "No lesson",
+  "chooseWeeklySubject": "Which subject should repeat every week?",
+  "oddWeek": "Odd week",
+  "evenWeek": "Even week",
+  "weekUnknown": "Academic week unknown",
+  "weekAnchorLabel": "Academic week reference",
+  "anchorHelp": "Choose a date and the academic parity of that week.",
+  "chooseDate": "Choose date",
+  "chooseRange": "Choose dates",
+  "copyDay": "Copy this day",
+  "clearDay": "Clear this day",
+  "confirmReplace": "Replace the current assignments?",
+  "moveSwap": "Move or swap",
+  "moveLesson": "Move class",
+  "noLessons": "No classes on this day",
+  "noProfile": "Add a bell schedule to start assigning classes.",
+  "outsideProfile": "This schedule has no time for this class.",
+  "previousWeek": "Previous week",
+  "nextWeek": "Next week",
+  "currentLesson": "Current class",
+  "nextScheduled": "Next class",
+  "lessonsStart": "Classes start",
+  "lessonsEnd": "Classes finish",
+  "minutesLeft": "{minutes} min left",
+  "@minutesLeft": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "minutesUntil": "In {minutes} min",
+  "@minutesUntil": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "dateChanges": "Changes for this date",
+  "cancelLesson": "Cancel this class",
+  "replaceLesson": "Replace subject",
+  "restoreLesson": "Restore the recurring class",
+  "temporaryProfile": "Temporary bell schedule",
+  "returnNormal": "Use the default schedule",
+  "lessonChanged": "Temporary change",
+  "cancelledLesson": "Class cancelled",
+  "connectSources": "Connect Telegram or college website",
+  "mapSubject": "Assign subject",
+  "mapSource": "Use for this source",
+  "noSubjectsYet": "Add a subject to continue.",
+  "weekEmptyHint": "Assign a class or finish with an empty timetable.",
+  "keepEmptyWeek": "Finish with an empty timetable",
+  "saveLabel": "Save",
+  "backLabel": "Back",
+  "colorBlue": "Blue",
+  "colorPurple": "Purple",
+  "colorGreen": "Green",
+  "colorAmber": "Amber",
+  "removeUnusedSubject": "Remove unused subject",
+  "subjectInUse": "This subject is already used. You can archive it.",
+  "subjectInSource": "Subject in source",
+  "lessonNumber": "{ordinal, select, other{Class {number}}}",
+  "@lessonNumber": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      },
+      "ordinal": {
+        "type": "String"
+      }
+    }
+  },
+  "classGap": "Free period",
+  "beforeClasses": "Before classes",
+  "afterClasses": "Classes finished",
+  "minutesShort": "{minutes} min",
+  "@minutesShort": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "scheduleEnd": "Schedule ends",
+  "invalidEnd": "Enter an end time after the start and within this day.",
+  "appliesToAllIntervals": "Each field applies to all intervals of its type. Leave a field blank to keep those durations.",
+  "llmUnavailable": "The PC server is reachable, but the model is unavailable.",
+  "lessonNotFound": "No eligible class was found within 56 days of the source date.",
+  "setupSaveFailed": "Setup could not be saved. Try again.",
+  "setupOfflineProcessing": "Automatic homework processing will become available when the service reconnects. You can finish setup now."
+}

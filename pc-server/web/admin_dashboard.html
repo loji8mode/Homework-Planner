@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>pc_server admin</title>
+<style>
+  :root { color-scheme: dark light; }
+  body { font-family: system-ui, sans-serif; max-width: 980px; margin: 1.5rem auto; padding: 0 1rem; }
+  h1 { font-size: 1.3rem; }
+  h2 { font-size: 1.05rem; margin-top: 2rem; border-bottom: 1px solid #8884; padding-bottom: .25rem; }
+  .row { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
+  .card { border: 1px solid #8884; border-radius: 8px; padding: .75rem 1rem; margin: .5rem 0; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: .5rem; }
+  .stat { font-size: 1.4rem; font-weight: 600; }
+  .label { opacity: .7; font-size: .8rem; }
+  button { cursor: pointer; padding: .35rem .7rem; border-radius: 6px; border: 1px solid #8886; background: #8881; }
+  button:hover { background: #8882; }
+  button.danger { border-color: #c33a; }
+  input, select { padding: .3rem .5rem; border-radius: 6px; border: 1px solid #8886; background: transparent; color: inherit; }
+  table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+  th, td { text-align: left; padding: .35rem .5rem; border-bottom: 1px solid #8883; }
+  tr.job-row { cursor: pointer; }
+  tr.job-row:hover { background: #8881; }
+  pre.log { background: #0002; padding: .5rem; border-radius: 6px; max-height: 320px; overflow: auto; font-size: .8rem; white-space: pre-wrap; }
+  .ok { color: #2a2; } .bad { color: #c33; } .muted { opacity: .6; }
+  .token-bar { position: sticky; top: 0; background: Canvas; padding: .5rem 0; z-index: 5; }
+  #jobDetail { display: none; }
+</style>
+</head>
+<body>
+
+<div class="token-bar row">
+  <strong>pc_server admin</strong>
+  <input id="tokenInput" type="password" placeholder="Admin token" style="flex:1; min-width:200px;">
+  <button onclick="saveToken()">Connect</button>
+  <span id="connState" class="muted"></span>
+</div>
+
+<h2>Status</h2>
+<div class="card">
+  <div class="grid" id="statusGrid">
+    <div class="label">Loading…</div>
+  </div>
+</div>
+
+<h2>Services</h2>
+<div class="card">
+  <table>
+    <tr><th>Service</th><th>Action</th></tr>
+    <tr>
+      <td>pc_server</td>
+      <td class="row">
+        <button onclick="controlService('pc_server','start')">Start</button>
+        <button onclick="controlService('pc_server','restart')">Restart</button>
+        <button class="danger" onclick="controlService('pc_server','stop')">Stop</button>
+      </td>
+    </tr>
+    <tr>
+      <td>llama-server</td>
+      <td class="row">
+        <button onclick="controlService('llama-server','start')">Start</button>
+        <button onclick="controlService('llama-server','restart')">Restart</button>
+        <button class="danger" onclick="controlService('llama-server','stop')">Stop</button>
+      </td>
+    </tr>
+  </table>
+  <p id="serviceResult" class="muted"></p>
+  <p class="muted">Requires pc_server's process to have permission to run <code>systemctl</code> for these
+  units — see docs/SETUP.md "Admin GUI service control" if you get a permission error.</p>
+</div>
+
+<h2>Configuration</h2>
+<div class="card">
+  <table id="configTable"><tr><td class="muted">Loading…</td></tr></table>
+  <div class="row" style="margin-top:.5rem;">
+    <button onclick="saveConfig()">Save changes</button>
+    <span id="configResult" class="muted"></span>
+  </div>
+  <p class="muted">Changes are written to config/server.env and take effect on next restart (no
+  hot-reload). Secrets (auth tokens) are never shown or editable here.</p>
+</div>
+
+<h2>Recent jobs</h2>
+<div class="card">
+  <table id="jobsTable">
+    <tr><th>Job ID</th><th>Owner</th><th>Status</th><th>Created</th><th>Sources</th><th>Tasks</th></tr>
+  </table>
+</div>
+
+<div class="card" id="jobDetail">
+  <h3 id="jobDetailTitle"></h3>
+  <pre id="jobDetailBody" class="log"></pre>
+</div>
+
+<h2>Logs</h2>
+<div class="card">
+  <div class="row">
+    <label>Level: <select id="logLevel" onchange="refreshLogs()">
+      <option value="debug">Debug (verbose)</option>
+      <option value="info" selected>Info (default)</option>
+      <option value="warn">Warn</option>
+      <option value="error">Error</option>
+    </select></label>
+    <label><input type="checkbox" id="autoRefresh" checked> Auto-refresh</label>
+  </div>
+  <pre class="log" id="logView"></pre>
+</div>
+
+<script>
+const state = { token: localStorage.getItem('pcserver_admin_token') || '' };
+document.getElementById('tokenInput').value = state.token;
+
+function saveToken() {
+  state.token = document.getElementById('tokenInput').value.trim();
+  localStorage.setItem('pcserver_admin_token', state.token);
+  refreshAll();
+}
+
+async function api(path, opts) {
+  opts = opts || {};
+  opts.headers = Object.assign({}, opts.headers, { 'Authorization': 'Bearer ' + state.token });
+  const res = await fetch(path, opts);
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const msg = (body.error && body.error.message) || ('HTTP ' + res.status);
+    const details = body.error && body.error.details;
+    // Surface exit_code/output (e.g. from a failed service-control call) —
+    // without this, a specific systemctl failure ("Unit ... not found",
+    // "Interactive authentication required") collapsed into an
+    // uninformative bare status code.
+    const detailStr = details ? ` (exit ${details.exit_code}): ${(details.output || '').trim()}` : '';
+    throw new Error(msg + detailStr);
+  }
+  return body;
+}
+
+function fmtBool(b) { return b ? '<span class="ok">yes</span>' : '<span class="bad">no</span>'; }
+
+async function refreshStatus() {
+  try {
+    const s = await api('/admin/v1/status');
+    document.getElementById('connState').innerHTML = '<span class="ok">connected</span>';
+    const g = document.getElementById('statusGrid');
+    const jc = s.job_counts || {};
+    const sys = s.system || {};
+    g.innerHTML = `
+      <div><div class="stat">${fmtBool(true)}</div><div class="label">pc_server</div></div>
+      <div><div class="stat">${fmtBool(s.llama_server && s.llama_server.reachable)}</div><div class="label">llama-server reachable</div></div>
+      <div><div class="stat">${s.model_name || '(not set)'}</div><div class="label">model</div></div>
+      <div><div class="stat">${jc.queued ?? 0}</div><div class="label">queued</div></div>
+      <div><div class="stat">${jc.processing ?? 0}</div><div class="label">processing</div></div>
+      <div><div class="stat">${jc.completed ?? 0}</div><div class="label">completed</div></div>
+      <div><div class="stat">${jc.failed ?? 0}</div><div class="label">failed</div></div>
+      <div><div class="stat">${sys.load_avg_1m ?? '—'}</div><div class="label">load avg (1m)</div></div>
+      <div><div class="stat">${sys.mem_available_mb ?? '—'} / ${sys.mem_total_mb ?? '—'} MB</div><div class="label">mem available / total</div></div>
+    `;
+  } catch (e) {
+    document.getElementById('connState').innerHTML = '<span class="bad">' + e.message + '</span>';
+  }
+}
+
+async function controlService(name, action) {
+  if ((action === 'stop' || action === 'restart') && !confirm(`${action} ${name}?`)) return;
+  const el = document.getElementById('serviceResult');
+  el.textContent = 'Working…';
+  try {
+    const r = await api(`/admin/v1/services/${name}/${action}`, { method: 'POST' });
+    el.innerHTML = `<span class="ok">${name} ${action}: ok</span> <pre class="log">${(r.output||'').slice(0,500)}</pre>`;
+  } catch (e) {
+    el.innerHTML = `<span class="bad">${name} ${action} failed: ${e.message}</span>`;
+  }
+  setTimeout(refreshStatus, 1000);
+}
+
+const EDITABLE_FIELDS = ['model_path','model_name','llama_url','llama_connect_timeout_ms',
+  'llama_timeout_ms','listen_port','max_output_tokens','max_request_bytes','log_level'];
+
+async function refreshConfig() {
+  try {
+    const r = await api('/admin/v1/config');
+    const c = r.config || {};
+    const rows = Object.keys(c).map(k => {
+      const editable = EDITABLE_FIELDS.includes(k);
+      const val = c[k];
+      return `<tr><td>${k}</td><td>${editable
+        ? `<input data-key="${k}" value="${String(val).replace(/"/g,'&quot;')}">`
+        : `<span class="muted">${val}</span>`}</td></tr>`;
+    }).join('');
+    document.getElementById('configTable').innerHTML =
+      '<tr><th>Key</th><th>Value</th></tr>' + rows;
+  } catch (e) {
+    document.getElementById('configTable').innerHTML = `<tr><td class="bad">${e.message}</td></tr>`;
+  }
+}
+
+async function saveConfig() {
+  const inputs = document.querySelectorAll('#configTable input[data-key]');
+  const update = {};
+  inputs.forEach(i => update[i.dataset.key] = i.value);
+  const el = document.getElementById('configResult');
+  try {
+    const r = await api('/admin/v1/config', { method: 'PUT', headers: {'Content-Type':'application/json'}, body: JSON.stringify(update) });
+    el.innerHTML = `<span class="ok">Saved (${r.applied.length} field(s)). ${r.note}</span>`;
+  } catch (e) {
+    el.innerHTML = `<span class="bad">${e.message}</span>`;
+  }
+}
+
+async function refreshJobs() {
+  try {
+    const r = await api('/admin/v1/jobs?limit=50');
+    const rows = (r.jobs || []).map(j => `
+      <tr class="job-row" onclick="showJob('${j.job_id}')">
+        <td>${j.job_id}</td><td>${j.owner_id}</td><td>${j.status}</td>
+        <td>${j.created_at}</td>
+        <td>tg:${j.telegram_source_count} web:${j.website_source_count}</td>
+        <td>${j.task_count}</td>
+      </tr>`).join('');
+    document.getElementById('jobsTable').innerHTML =
+      '<tr><th>Job ID</th><th>Owner</th><th>Status</th><th>Created</th><th>Sources</th><th>Tasks</th></tr>' + rows;
+  } catch (e) {
+    document.getElementById('jobsTable').innerHTML = `<tr><td class="bad">${e.message}</td></tr>`;
+  }
+}
+
+async function showJob(id) {
+  try {
+    const j = await api('/admin/v1/jobs/' + id);
+    document.getElementById('jobDetail').style.display = 'block';
+    document.getElementById('jobDetailTitle').textContent = 'Job ' + id;
+    document.getElementById('jobDetailBody').textContent = JSON.stringify(j, null, 2);
+  } catch (e) {
+    alert(e.message);
+  }
+}
+
+async function refreshLogs() {
+  try {
+    const level = document.getElementById('logLevel').value;
+    const r = await api(`/admin/v1/logs?tail=200&level=${level}`);
+    const view = document.getElementById('logView');
+    const atBottom = view.scrollTop + view.clientHeight >= view.scrollHeight - 10;
+    view.textContent = (r.lines || []).join('\n');
+    if (atBottom) view.scrollTop = view.scrollHeight;
+  } catch (e) {
+    document.getElementById('logView').textContent = 'Error: ' + e.message;
+  }
+}
+
+function refreshAll() {
+  if (!state.token) return;
+  refreshStatus();
+  refreshConfig();
+  refreshJobs();
+  refreshLogs();
+}
+
+refreshAll();
+setInterval(() => {
+  if (!state.token) return;
+  refreshStatus();
+  refreshJobs();
+  if (document.getElementById('autoRefresh').checked) refreshLogs();
+}, 5000);
+</script>
+</body>
+</html>

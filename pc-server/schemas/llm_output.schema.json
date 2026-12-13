@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pc-server.local/schemas/llm_output.schema.json",
+  "title": "LlmExtractionOutput",
+  "protocol_version": "1.0.0",
+  "description": "This is what the LLM itself must produce (via llama-server response_format.json_schema). It is deliberately minimal: the LLM's only job is semantic extraction (spot a real academic task and preserve evidence for it); every deterministic step is done in C++ afterward by TaskPostProcessor — see docs/ARCHITECTURE.md 'LLM/C++ responsibility split'. Consequences of that split visible in this schema: (1) 'deadline_phrase' is raw evidence text copied verbatim from the source (e.g. 'завтра', 'до п'ятниці', 'Friday') — the LLM never computes an actual date, and 'confidence'/'priority' are not requested from the model at all (TaskPostProcessor computes both from evidence: source count and urgency). (2) task_id is not part of this schema either — assigned by pc_server after validation. (3) Source objects carry ONLY the identifiers needed to look the original message/page back up (chat_id+message_id, or website_id) — page_url and assignment_id are filled in by pc_server from the original request, never requested from the model, both to shorten output and because they can then never be hallucinated. All keys in a source object are listed in 'required' with null as an allowed value for whichever pair doesn't apply to that source_type — llama.cpp's JSON-Schema-to-grammar conversion fixes the exact key set from 'properties' + additionalProperties:false regardless of which keys are 'required', but not-required keys become GRAMMAR-OPTIONAL (the model may omit them), and llama.cpp does not reliably support oneOf/anyOf mixed with sibling properties for a per-source_type shape (see docs/ARCHITECTURE.md) — so instead every key is required, nullable. IMPORTANT: the JSON Schema itself is only used to constrain token-level output; it is never shown to the model as text (documented llama.cpp/GBNF behavior). Whatever field names or structure the model needs to understand MUST also be spelled out explicitly in the prompt — see ContextBuilder's OUTPUT REQUIREMENTS example. See task.schema.json for the full task object returned to the client, which includes the fields TaskPostProcessor adds.",
+  "type": "object",
+  "required": ["tasks"],
+  "properties": {
+    "tasks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["subject", "title", "description", "deadline_phrase", "status", "sources"],
+        "properties": {
+          "subject": { "type": ["string", "null"] },
+          "title": { "type": "string", "maxLength": 150 },
+          "description": { "type": ["string", "null"], "maxLength": 400 },
+          "deadline_phrase": {
+            "type": ["string", "null"],
+            "maxLength": 60,
+            "description": "Copy the deadline wording EXACTLY as written in the source (e.g. 'завтра', 'до понеділка', 'Friday'). Do not compute or resolve a date yourself. null if no deadline is mentioned."
+          },
+          "status": { "type": ["string", "null"], "enum": ["open", "done", "cancelled", null] },
+          "sources": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 5,
+            "items": {
+              "type": "object",
+              "required": ["source_type", "chat_id", "message_id", "website_id"],
+              "properties": {
+                "source_type": { "type": "string", "enum": ["telegram", "website"] },
+                "chat_id": { "type": ["string", "null"] },
+                "message_id": { "type": ["string", "null"] },
+                "website_id": { "type": ["string", "null"] }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

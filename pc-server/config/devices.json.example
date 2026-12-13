@@ -1,0 +1,10 @@
+{
+  "_comment": "Per-device tokens. Copy to devices.json (git-ignored). If this file is absent or empty, PCSERVER_AUTH_TOKEN alone is accepted (dev mode). Pairing/issuance flow is not implemented yet — see docs/DEFERRED.md; for now add entries by hand.",
+  "devices": [
+    {
+      "device_id": "dev-phone-1",
+      "token": "replace-with-a-long-random-token",
+      "revoked": false
+    }
+  ]
+}

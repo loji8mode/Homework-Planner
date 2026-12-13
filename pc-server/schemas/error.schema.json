@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pc-server.local/schemas/error.schema.json",
+  "title": "ApiError",
+  "protocol_version": "1.0.0",
+  "type": "object",
+  "required": ["protocol_version", "error"],
+  "properties": {
+    "protocol_version": { "type": "string" },
+    "error": {
+      "type": "object",
+      "required": ["code", "message"],
+      "properties": {
+        "code": {
+          "type": "string",
+          "enum": [
+            "invalid_request",
+            "unauthorized",
+            "not_found",
+            "payload_too_large",
+            "queue_full",
+            "llm_unavailable",
+            "llm_timeout",
+            "llm_invalid_output",
+            "service_control_failed",
+            "internal_error"
+          ]
+        },
+        "message": { "type": "string" },
+        "details": { "type": ["object", "null"] }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

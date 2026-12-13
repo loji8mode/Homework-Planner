@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pc-server.local/schemas/request.schema.json",
+  "title": "JobRequest",
+  "protocol_version": "1.1.0",
+  "type": "object",
+  "required": ["protocol_version", "current_datetime", "timezone"],
+  "properties": {
+    "protocol_version": { "enum": ["1.0.0", "1.1.0"] },
+    "current_datetime": {
+      "type": "string",
+      "description": "ISO-8601 datetime, e.g. 2026-09-10T14:00:00"
+    },
+    "timezone": {
+      "type": "string",
+      "description": "IANA timezone name, e.g. Europe/Kyiv"
+    },
+    "subjects": {
+      "description": "Optional approved registry for website-only processing.",
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "required": ["id", "name"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^subject_[1-9][0-9]{0,18}$"},
+          "name": {"type": "string", "maxLength": 180},
+          "aliases": {"type": "array", "maxItems": 12, "items": {"type": "string", "maxLength": 180}}
+        }
+      }
+    },
+    "subject_hints": {
+      "type": "array",
+      "items": { "type": "string" },
+      "maxItems": 50
+    },
+    "telegram_messages": {
+      "type": "array",
+      "maxItems": 500,
+      "items": {
+        "type": "object",
+        "required": ["chat_id", "message_id", "text"],
+        "properties": {
+          "chat_id": { "type": "string" },
+          "message_id": { "type": "string" },
+          "sender": { "type": ["string", "null"] },
+          "text": { "type": "string", "maxLength": 4000 },
+          "timestamp": { "type": ["string", "null"] },
+          "reply_to_message_id": { "type": ["string", "null"] },
+          "attachments": { "$ref": "#/$defs/attachments" }
+        },
+        "additionalProperties": false
+      }
+    },
+    "website_pages": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "required": ["website_id", "content"],
+        "properties": {
+          "website_id": { "type": "string" },
+          "page_url": { "type": ["string", "null"] },
+          "assignment_id": { "type": ["string", "null"] },
+          "content": { "type": "string", "maxLength": 20000 },
+          "fetched_at": { "type": ["string", "null"] },
+          "attachments": { "$ref": "#/$defs/attachments" }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "attachments": {
+      "description": "Protocol 1.1.0 only. IDs are unique across all parents in the request.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "filename"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^a[1-9][0-9]{0,5}$" },
+          "filename": { "type": "string", "minLength": 1, "maxLength": 160 },
+          "mime_type": { "type": "string" }
+        },
+        "additionalProperties": false
+      }
+    }
+  }
+}

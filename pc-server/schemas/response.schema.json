@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pc-server.local/schemas/response.schema.json",
+  "title": "JobResult",
+  "protocol_version": "1.1.0",
+  "type": "object",
+  "required": ["protocol_version", "job_id", "status", "tasks"],
+  "properties": {
+    "protocol_version": { "enum": ["1.0.0", "1.1.0"] },
+    "job_id": { "type": "string" },
+    "status": { "type": "string", "enum": ["completed"] },
+    "tasks": {
+      "type": "array",
+      "items": { "$ref": "task.schema.json" }
+    },
+    "generated_at": { "type": "string" }
+  },
+  "additionalProperties": false
+}

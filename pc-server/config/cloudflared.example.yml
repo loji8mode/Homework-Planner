@@ -1,0 +1,9 @@
+# Template only. Copy, fill in your own tunnel id/domain, do not commit the real file.
+# See docs/SETUP.md "Internet exposure" section.
+tunnel: <YOUR_TUNNEL_ID>
+credentials-file: /home/<you>/.cloudflared/<YOUR_TUNNEL_ID>.json
+
+ingress:
+  - hostname: <your-subdomain>.<your-domain>
+    service: http://127.0.0.1:8080
+  - service: http_status:404
