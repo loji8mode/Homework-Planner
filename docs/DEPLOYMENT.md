@@ -8,3 +8,11 @@
 6. Use a synthetic account and dedicated test package for first-run demonstrations. The optional Android TDLib DLL replacement is supplied independently. The standard Android build uses the dependency provided through pub and Gradle. Debug APKs are for development.
 
 A private Telegram setup uses the separate authenticated ephemeral routes on the private backend. Verify the required permissions before building an internal APK that enables transfer. Public API mode intentionally excludes these routes.
+
+For an in-place Test update, keep the existing application ID and signing
+certificate. If that installation used the optional rebuilt TDLib, supply
+the same native library through `HOMEWORK_PLANNER_REBUILT_TDLIB_JNI` and
+build with `--dart-define=HOMEWORK_PLANNER_REBUILT_TDLIB=true`. The flag
+selects the existing TDLib session directory. Test this in isolation
+before replacing the persistent Test installation. The native library and
+existing user sessions are private deployment inputs.
