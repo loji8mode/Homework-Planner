@@ -1,4 +1,6 @@
 #include "Handlers.h"
+#include <set>
+#include "../processing/AcademicRecognition.h"
 #include "../util/Logger.h"
 #include <nlohmann/json.hpp>
 #include <algorithm>
@@ -55,6 +57,16 @@ json taskToJson(const ExtractedTask& t) {
             {"page_url", s.pageUrl.has_value() ? json(*s.pageUrl) : json(nullptr)},
             {"assignment_id", s.assignmentId.has_value() ? json(*s.assignmentId) : json(nullptr)}
         });
+    }
+    if (t.academicKind) {
+        j["academic_kind"]=*t.academicKind;
+        j["work_id"]=t.workId ? json(*t.workId) : json(nullptr);
+        if (t.workType) j["work_type"]=*t.workType;
+        j["evidence_text"]=t.evidenceText;
+        j["deadline_phrase"]=t.deadlinePhrase ? json(*t.deadlinePhrase) : json(nullptr);
+        j["deadline_evidence"]=t.deadlineEvidence ? json(*t.deadlineEvidence) : json(nullptr);
+        j["uncertain_deadline"]=t.uncertainDeadline;
+        if (t.existingAcademicId) j["existing_academic_id"]=*t.existingAcademicId;
     }
     j["sources"] = sources;
     return j;
@@ -169,7 +181,9 @@ HttpResponse ApiHandlers::telegramWork(const std::string& body, const std::strin
     }
     const auto input = json::parse(body, nullptr, false);
     const bool recheck = input.is_object() && input.contains("recheck_titles");
-    if (!input.is_object() || input.size() != (recheck ? 4u : 3u) ||
+    const bool academic = input.is_object() && input.contains("recognition_version") && input["recognition_version"].is_number_integer() && input["recognition_version"] == 2;
+    const bool existing = academic && input.contains("existing");
+    if (!input.is_object() || input.size() != (3u + (recheck || academic ? 1u : 0u) + (existing ? 1u : 0u)) || (academic && recheck) ||
         !input.contains("focus") || !input.at("focus").is_number_integer() ||
         !input.contains("messages") || !input.at("messages").is_array() ||
         input.at("messages").empty() || input.at("messages").size() > 32 ||
@@ -187,8 +201,14 @@ HttpResponse ApiHandlers::telegramWork(const std::string& body, const std::strin
             return errorResponse(400, "invalid_request", "Invalid Telegram recheck list.");
         }
     }
+    if (existing && (!input["existing"].is_array() || input["existing"].size()>8 ||
+        std::any_of(input["existing"].begin(),input["existing"].end(),[](const json& item) {
+            return !item.is_object() || !item.contains("id") || !item["id"].is_string() ||
+                !item.contains("title") || !item["title"].is_string() || item.dump().size()>460;
+        }))) return errorResponse(400,"invalid_request","Invalid existing assignment context.");
     const auto& focus = input["focus"];
     bool hasFocus = false;
+    std::set<int64_t> messageIds;
     for (const auto& message : input["messages"]) {
         if (!message.is_object() || message.size() != 4 ||
             !message.contains("id") || !message["id"].is_number_integer() ||
@@ -198,6 +218,8 @@ HttpResponse ApiHandlers::telegramWork(const std::string& body, const std::strin
             !(message["reply_to"].is_null() || message["reply_to"].is_number_integer())) {
             return errorResponse(400, "invalid_request", "Invalid message evidence.");
         }
+        if (academic && !messageIds.insert(message["id"].get<int64_t>()).second)
+            return errorResponse(400,"invalid_request","Duplicate message evidence.");
         hasFocus |= message["id"] == focus;
     }
     for (const auto& subject : input["subjects"]) {
@@ -218,6 +240,15 @@ HttpResponse ApiHandlers::telegramWork(const std::string& body, const std::strin
     std::unique_lock<std::mutex> slot(telegramInferenceMutex_, std::try_to_lock);
     if (!slot.owns_lock()) return errorResponse(429, "queue_full", "Processing queue is busy.");
     if (!modelReady()) return errorResponse(503, "llm_unavailable", "The configured Qwen profile is unavailable.");
+    if (academic) {
+        try {
+            auto result = recognizeTelegram(*model_,input).dump();
+            if (result.size()>60000) return errorResponse(502,"invalid_model_output","Recognition result too large.");
+            return HttpResponse::json(200,result);
+        } catch (const std::exception&) {
+            return errorResponse(502,"invalid_model_output","Recognition could not complete.");
+        }
+    }
     // Telegram inference is ephemeral. The ordinary durable jobs API still
     // rejects chat content. Never log the input, prompt or model response here.
     static const std::string schema = R"json({

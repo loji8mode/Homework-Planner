@@ -1,3 +1,4 @@
+import '../domain/academic_recognition.dart';
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
@@ -238,35 +239,70 @@ class CollegeDetection {
         if (pages.isEmpty) continue;
         final current = await _remotePages(txn, scope.prefix, pages);
         if (current == null) continue;
-        final fingerprint = sha256.convert(
-          utf8.encode(jsonEncode([pages, subjectKey(task.title)])),
-        );
-        final key = '${_remotePrefix(scope.prefix)}$fingerprint';
-        final previous = await txn.query(
-          'kv',
-          columns: ['value'],
-          where: 'key=?',
-          whereArgs: [key],
-        );
-        if (previous.isNotEmpty &&
-            (jsonDecode(previous.single['value'] as String) as Map)['state'] !=
-                'pending') {
-          continue;
+        final verified = task.academicEvidence;
+        final kind = verified?.kind;
+        if (kind != null && !kind.reviewable) continue;
+        final work = academicWorkIdentity(task.title, verified?.workId);
+        final identity = verified == null
+            ? [pages, subjectKey(task.title)]
+            : [pages, task.subjectId, kind!.wire, work.isEmpty ? academicWorkKey(task.title) : work];
+        final fingerprint = sha256.convert(utf8.encode(jsonEncode(identity)));
+        var key = '${_remotePrefix(scope.prefix)}$fingerprint';
+        var previous = await txn.query('kv', where: 'key=?', whereArgs: [key]);
+        // A later chunk can name the subject that an earlier fragment did not.
+        if (verified != null && previous.isEmpty) {
+          final possibles = await txn.query('kv',where:'key GLOB ?',whereArgs:['${_remotePrefix(scope.prefix)}*']);
+          for (final row in possibles) {
+            final value = jsonDecode(row['value'] as String) as Map;
+            if (value['academic_kind'] != kind?.wire || jsonEncode(value['pages'])!=jsonEncode(pages)) continue;
+            if (value['subject_id']!=null && task.subjectId!=null && value['subject_id']!=task.subjectId) continue;
+            final priorWork = academicWorkIdentity(value['title'] as String,value['work_id'] as String?);
+            if (academicWorkKey(value['title'] as String)==academicWorkKey(task.title) ||
+                work.isNotEmpty && priorWork==work) {
+              key=row['key'] as String;
+              previous=[row];
+              break;
+            }
+          }
         }
+        final prior = previous.isEmpty ? null :
+            (jsonDecode(previous.single['value'] as String) as Map).cast<String,dynamic>();
+        final fingerprints = current.map((row) => row['fingerprint']).toList();
+        final sameVersion = prior != null && jsonEncode(prior['fingerprints']) == jsonEncode(fingerprints);
+        if (prior != null && prior['state'] != 'pending') continue;
+        final oldDescription = (sameVersion ? prior['description'] as String? : null) ?? '';
+        final description = [
+          ...oldDescription.split('\n'), ...(task.description ?? '').split('\n'),
+        ].where((line) => line.trim().isNotEmpty).toSet().join('\n');
+        final oldDeadline = sameVersion ? prior['deadline'] as String? : null;
+        final conflicting = (sameVersion && prior['deadline_conflict'] == true) ||
+            oldDeadline != null && task.deadline != null && oldDeadline != task.deadline;
+        final deadline = conflicting ? null : task.deadline ?? oldDeadline;
+        final evidence = {
+          if (sameVersion) ...(prior['recognition_evidence'] as List? ?? const []).whereType<String>(),
+          ...?verified?.spans,
+        }.take(30).toList();
         await txn.insert('kv', {
           'key': key,
           'value': jsonEncode({
             'title': task.title,
-            'description': task.description ?? '',
-            'subject_id': task.subjectId,
-            'subject': task.subject,
-            'deadline': task.deadline,
-            'deadline_source': task.deadlineSource,
+            'description': description,
+            'subject_id': task.subjectId ?? (sameVersion ? prior['subject_id'] : null),
+            'subject': task.subject ?? (sameVersion ? prior['subject'] : null),
+            'deadline': deadline,
+            'deadline_source': deadline == null ? null : task.deadlineSource ?? prior?['deadline_source'],
             'reference': task.scheduleReference,
             'intent': task.scheduleIntent?.name,
             'confidence': task.confidence,
             'pages': pages,
-            'fingerprints': current.map((row) => row['fingerprint']).toList(),
+            'fingerprints': fingerprints,
+            if (kind != null) 'academic_kind': kind.wire,
+            if (verified?.existingId != null) 'existing_id': verified!.existingId,
+            if (verified?.workId != null) 'work_id': verified!.workId,
+            if (verified?.workType != null) 'work_type': verified!.workType,
+            if (evidence.isNotEmpty) 'recognition_evidence': evidence,
+            if (conflicting) 'deadline_conflict': true,
+            if (verified?.uncertain == true) 'uncertain_deadline': true,
             'state': 'pending',
           }),
         }, conflictAlgorithm: ConflictAlgorithm.replace);
@@ -349,6 +385,7 @@ class CollegeDetection {
     String? description,
     String? deadline,
     ({int? id})? subjectChoice,
+    bool applyExplicitDeadline = false,
   }) => _db.transaction((txn) async {
     final scope = await SqliteCollegeRepository.session(txn);
     if (scope.paused ||
@@ -368,8 +405,11 @@ class CollegeDetection {
     );
     if (!_sameRemotePages(payload, current)) return false;
     if (decision == 'accepted') {
-      if (title == null ||
-          title.trim().isEmpty ||
+      final recognitionKind = AcademicRecognitionKind.read(payload['academic_kind']);
+      final isChange = recognitionKind != null && recognitionKind != AcademicRecognitionKind.assignment;
+      final target = int.tryParse((payload['existing_id'] as String? ?? '').replaceFirst('task_', ''));
+      if (isChange && target == null) return false;
+      if ((!isChange && (title == null || title.trim().isEmpty)) ||
           (deadline != null && parseIsoDate(deadline) == null)) {
         return false;
       }
@@ -401,25 +441,51 @@ class CollegeDetection {
           );
         }
       }
-      for (final source in sources.toSet()) {
-        final matching = await txn.rawQuery(
-          """
-          SELECT t.title FROM tasks t JOIN task_sources s ON s.task_id=t.id WHERE s.source_key=?
-        """,
-          [source.key],
-        );
-        if (matching.any(
-          (row) => subjectKey(row['title'] as String) == subjectKey(title),
-        )) {
-          payload['state'] = decision;
-          await txn.update(
-            'kv',
-            {'value': jsonEncode(payload)},
-            where: 'key=?',
-            whereArgs: [key],
-          );
-          return true;
+      int? match;
+      final pageKeys = sources.where((ref)=>ref.siteId==collegeOrigin.host).map((ref)=>ref.key).toSet();
+      if (isChange) {
+        final matches = await txn.query('task_sources',columns:['source_key'],where:'task_id=?',whereArgs:[target]);
+        if (!matches.any((row)=>pageKeys.contains(row['source_key']))) return false;
+        match = target;
+      } else {
+        final identity = academicWorkKey(title);
+        final candidates = <int>{};
+        for (final source in sources.toSet()) {
+          final existing = await txn.rawQuery(
+            'SELECT t.id,t.title,t.subject_id FROM tasks t JOIN task_sources s ON s.task_id=t.id WHERE s.source_key=?',
+            [source.key]);
+          for (final row in existing) {
+            if (academicWorkKey(row['title'] as String?) == identity &&
+                (selected == null || selected.id == row['subject_id'])) candidates.add(row['id'] as int);
+          }
         }
+        if (candidates.isEmpty && selected != null && deadline != null) {
+          final existing = await txn.query('tasks',columns:['id','title'],
+            where:'subject_id=? AND deadline=?',whereArgs:[selected.id,deadline],limit:40);
+          for (final row in existing) {
+            if (academicWorkKey(row['title'] as String?) == identity) candidates.add(row['id'] as int);
+          }
+        }
+        if (candidates.length == 1) match=candidates.single;
+      }
+      if (match != null) {
+        await SqliteTaskRepository.addEvidence(txn, match, sources);
+        if (isChange && applyExplicitDeadline && payload['deadline_source']=='explicit' &&
+            payload['deadline'] is String && parseIsoDate(payload['deadline'] as String)!=null) {
+          await txn.update('tasks',{'deadline':payload['deadline'],'deadline_source':'manual'},where:'id=?',whereArgs:[match]);
+        }
+        if (recognitionKind == AcademicRecognitionKind.requirements) {
+          final previous = await txn.query('tasks',columns:['description'],where:'id=?',whereArgs:[match]);
+          final body = previous.firstOrNull?['description'] as String? ?? '';
+          final note = (payload['description'] as String? ?? '').trim();
+          if (note.isNotEmpty && !body.contains(note)) {
+            await txn.update('tasks',{'description':[if(body.isNotEmpty) body, note].join('\n\n')},
+              where:'id=?',whereArgs:[match]);
+          }
+        }
+        payload['state']=decision;
+        await txn.update('kv',{'value':jsonEncode(payload)},where:'key=?',whereArgs:[key]);
+        return true;
       }
       final now = DateTime.now();
       await SqliteTaskRepository.saveOne(
@@ -427,7 +493,7 @@ class CollegeDetection {
         StoredTask(
           id: null,
           serverTaskId: key,
-          title: title.trim(),
+          title: title!.trim(),
           description: description,
           deadline: deadline,
           subject: selected?.name,

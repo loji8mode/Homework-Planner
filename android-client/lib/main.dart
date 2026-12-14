@@ -80,6 +80,7 @@ Future<void> main() async {
     timetable: timetable,
     collegeDetection: collegeDetection,
     academic: academic,
+    academicRecognition: const bool.fromEnvironment('HP_ACADEMIC_RECOGNITION',defaultValue:true),
   );
   final importer = TelegramImportService(sources: sources, collected: collected,
       attachmentStore: AttachmentStore.forDatabase(database.db.path));
@@ -102,7 +103,8 @@ Future<void> main() async {
     academic: academic,
     // Live content stays local until there is a verified, chat-specific
     // permission mechanism. The disposable fixture injects synthetic content.
-    sourceTransferPermitted: const bool.fromEnvironment('HOMEWORK_PLANNER_TELEGRAM_TRANSFER'),
+    sourceTransferPermitted: internalBackendTransition &&
+        const bool.fromEnvironment('HOMEWORK_PLANNER_TELEGRAM_TRANSFER'),
     accountActive: (account) => account == TelegramDetection.importAccount ||
         telegramCollection?.accountId == account,
     model: TelegramModel((evidence) async {
@@ -120,7 +122,7 @@ Future<void> main() async {
       } finally {
         api.close();
       }
-    }),
+    }, academicProtocol: const bool.fromEnvironment('HP_ACADEMIC_RECOGNITION',defaultValue:true)),
   );
   telegramCollection = telegram == null ? null : TelegramCollection(
     account: telegram, inbox: inbox, attachments: importer.attachmentStore,

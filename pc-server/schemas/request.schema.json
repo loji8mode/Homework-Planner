@@ -6,6 +6,8 @@
   "type": "object",
   "required": ["protocol_version", "current_datetime", "timezone"],
   "properties": {
+    "existing_assignments": {"type":"array","maxItems":8,"items":{"type":"object"}, "description":"Authorized local assignment hints for the current page, only with recognition version 2."},
+    "recognition_version": {"const": 2, "description": "Opt-in to evidence-referenced website recognition. Requires website-only input."},
     "protocol_version": { "enum": ["1.0.0", "1.1.0"] },
     "current_datetime": {
       "type": "string",

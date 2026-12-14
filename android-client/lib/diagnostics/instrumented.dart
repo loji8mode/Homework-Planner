@@ -569,6 +569,9 @@ class LoggedOutboxRepository implements OutboxRepository {
   }
 
   @override
+  Future<List<OutboxJob>> forDocument(String group) => _inner.forDocument(group);
+
+  @override
   Future<List<OutboxJob>> recent({int limit = 20}) => _inner.recent(limit: limit);
 }
 
@@ -667,6 +670,8 @@ class LoggedResultValidator extends ResultValidator {
     required String expectedJobId,
     required AliasMap aliases,
     Set<String>? approvedSubjectIds,
+    Map<String, String> materialByAlias = const {},
+    Set<String> approvedExistingIds = const {},
   }) {
     try {
       final tasks = super.validate(json, expectedJobId: expectedJobId, aliases: aliases, approvedSubjectIds: approvedSubjectIds);

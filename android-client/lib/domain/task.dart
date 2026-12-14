@@ -1,3 +1,4 @@
+import 'academic_recognition.dart';
 import 'schedule_deadline.dart';
 
 enum TaskPriority {
@@ -141,6 +142,7 @@ class ExtractedTask {
     this.subject,
     this.subjectId,
     this.scheduleReference,
+    this.academicEvidence,
     this.scheduleIntent,
     this.description,
     this.deadline,
@@ -151,6 +153,7 @@ class ExtractedTask {
 
   /// Random per job on the PC - NOT stable across jobs. Never use as identity.
   final String serverTaskId;
+  final VerifiedAcademicEvidence? academicEvidence;
   final String? subject;
   final int? subjectId;
   final int? scheduleReference;

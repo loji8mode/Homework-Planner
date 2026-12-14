@@ -119,6 +119,9 @@ LlmCompletionResult LlamaServerClient::complete(const LlmCompletionRequest& requ
         }}
     };
 
+    if (!request.systemPrompt.empty()) {
+        body["messages"].insert(body["messages"].begin(), json{{"role","system"},{"content",request.systemPrompt}});
+    }
     if (!model_.empty()) body["model"] = model_;
 
     auto httpResult = HttpClient::postJson(baseUrl_ + "/v1/chat/completions", body.dump(),
@@ -135,6 +138,12 @@ LlmCompletionResult LlamaServerClient::complete(const LlmCompletionRequest& requ
 
     if (httpResult.status < 200 || httpResult.status >= 300) {
         result.errorMessage = "llama-server returned HTTP " + std::to_string(httpResult.status) + ".";
+        return result;
+    }
+
+    if (httpResult.body.find("\"finish_reason\":\"length\"") != std::string::npos ||
+        httpResult.body.find("\"finish_reason\": \"length\"") != std::string::npos) {
+        result.errorMessage = "Model output exceeded its token limit.";
         return result;
     }
 

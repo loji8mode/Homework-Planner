@@ -54,6 +54,9 @@ struct ExtractedTask {
                                           // not something C++ can derive deterministically.
     std::vector<TaskSource> sources;
     std::vector<std::string> attachmentIds;
+    std::optional<std::string> academicKind, workId, workType, deadlineEvidence, existingAcademicId;
+    std::vector<std::string> evidenceText;
+    bool uncertainDeadline = false;
 };
 
 struct LlmOutputValidation {

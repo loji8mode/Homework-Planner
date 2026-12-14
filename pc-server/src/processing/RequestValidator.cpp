@@ -205,6 +205,37 @@ ValidationResult RequestValidator::validate(const std::string& rawBody) const {
         result.errors.push_back("At least one of telegram_messages or website_pages must be non-empty");
     }
 
+    if (j.contains("recognition_version")) {
+        if (!j["recognition_version"].is_number_integer() || j["recognition_version"] != 2 || !hasWebsite || hasTelegram) {
+            result.errors.push_back("recognition_version 2 requires website-only input");
+        } else {
+            result.normalized.academicRecognition = true;
+        }
+    }
+    if (j.contains("existing_assignments")) {
+        const auto& values=j["existing_assignments"];
+        if (!result.normalized.academicRecognition || !values.is_array() || values.size()>8 || values.dump().size()>2700) {
+            result.errors.push_back("Invalid existing assignment context.");
+        } else {
+            const std::regex idFormat(R"(^task_[1-9][0-9]{0,17}$)");
+            std::set<std::string> ids;
+            for (const auto& value : values) {
+                if (!value.is_object()) {
+                    result.errors.push_back("Invalid existing assignment context.");
+                    break;
+                }
+                const auto id=optStr(value,"id"), title=optStr(value,"title");
+                const auto subject=optStr(value,"subject_id"), deadline=optStr(value,"deadline");
+                if (!id || !std::regex_match(*id,idFormat) || !ids.insert(*id).second || !title ||
+                    title->empty() || title->size()>280 || (subject && subject->size()>28) ||
+                    (deadline && !isPlausibleIsoDatetime(*deadline))) {
+                    result.errors.push_back("Invalid existing assignment context.");
+                    break;
+                }
+                result.normalized.existingAcademicWork.push_back({*id,*title,subject,deadline});
+            }
+        }
+    }
     if (j.contains("telegram_messages")) {
         if (!j["telegram_messages"].is_array()) {
             result.errors.push_back("telegram_messages must be an array");

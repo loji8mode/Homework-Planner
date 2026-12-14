@@ -87,6 +87,14 @@ class SqliteOutboxRepository implements OutboxRepository {
   }
 
   @override
+  Future<List<OutboxJob>> forDocument(String group) async {
+    final rows = await _db.query('sync_jobs',
+      where:"json_extract(aliases_json, '\$.document_group') = ?",
+      whereArgs:[group], orderBy:'id ASC');
+    return [for (final row in rows) _fromRow(row)];
+  }
+
+  @override
   Future<List<OutboxJob>> recent({int limit = 20}) async {
     final rows = await _db.query('sync_jobs', orderBy: 'id DESC', limit: limit);
     return [for (final r in rows) _fromRow(r)];

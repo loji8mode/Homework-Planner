@@ -38,6 +38,7 @@ set(CORE_SOURCES
   src/processing/DateResolver.cpp
   src/processing/RequestValidator.cpp
   src/processing/ContextBuilder.cpp
+  src/processing/AcademicRecognition.cpp
   src/processing/TaskPostProcessor.cpp
   src/llm/HttpClient.cpp
   src/llm/LlamaServerClient.cpp

@@ -47,6 +47,14 @@
       "uniqueItems": true,
       "items": { "type": "string", "pattern": "^a[1-9][0-9]{0,5}$" }
     },
+    "existing_academic_id": {"type":"string"},
+    "academic_kind": {"enum": ["new_assignment","assignment_update","requirement_update","deadline_update","reminder","cancellation","academic_event","resource","announcement","uncertain","irrelevant"]},
+    "work_type": {"enum":["exercise","practical","laboratory","independent","coursework","project","reading","assessment","presentation","other",null]},
+    "work_id": {"type": ["string","null"]},
+    "evidence_text": {"type": "array", "items": {"type": "string"}, "description": "Exact spans recovered from the cited request material."},
+    "deadline_phrase": {"type": ["string","null"]},
+    "deadline_evidence": {"type": ["string","null"]},
+    "uncertain_deadline": {"type": "boolean"},
     "metadata": { "type": "object" }
   },
   "additionalProperties": false

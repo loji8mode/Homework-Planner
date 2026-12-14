@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import '../domain/academic_plan.dart';
+import '../domain/academic_recognition.dart';
 import '../domain/date_utils.dart';
 import '../domain/deterministic_homework.dart';
 import '../domain/timetable.dart';
@@ -15,7 +16,9 @@ typedef TelegramRecognition = ({
 });
 
 class TelegramModel {
-  TelegramModel(this.request);
+  TelegramModel(this.request, {this.academicProtocol = false});
+
+  final bool academicProtocol;
 
   final TelegramModelRequest request;
 
@@ -25,6 +28,10 @@ class TelegramModel {
     required SubjectRegistry? registry,
     required String timezone,
     Future<bool> Function()? canRecheck,
+    AcademicPlan? plan,
+    WeekAnchor? anchor,
+    List<TimetableSlot> timetable = const [],
+    List<Map<String, String>> existing = const [],
   }) async {
     final original = context[focus];
     if (original == null || original.text.trim().isEmpty) {
@@ -59,7 +66,7 @@ class TelegramModel {
         return time == 0 ? a.id.compareTo(b.id) : time;
       });
     final shown = {
-      for (final message in order) message.id: _clip(message.text, 1150),
+      for (final message in order) message.id: _clip(message.text, academicProtocol && message.id == focus ? 3000 : 1150),
     };
     final dates = {
       for (final message in order)
@@ -74,6 +81,8 @@ class TelegramModel {
     };
     final input = <String, Object?>{
       'focus': focus,
+      if (academicProtocol) 'recognition_version': 2,
+      if (academicProtocol && existing.isNotEmpty) 'existing': existing.take(8).toList(),
       'subjects': [
         for (final row in subjects.entries) {'id': row.key, 'name': row.value},
       ],
@@ -102,6 +111,14 @@ class TelegramModel {
       } else {
         throw const FormatException('Telegram evidence exceeds its limit');
       }
+    }
+
+    if (academicProtocol) {
+      final response = await request(input);
+      return _recognizeAcademic(
+        response, shown, context, focus, subjects.keys.toSet(), registry,
+        timezone, plan, anchor, timetable, existing.map((x) => x['id']).toSet(),
+      );
     }
 
     final unique = <(int, String), HomeworkCandidate>{};
@@ -224,6 +241,103 @@ class TelegramModel {
             (title: rejectedTitles[i], unavailable: unavailable),
       ],
     );
+  }
+
+  TelegramRecognition _recognizeAcademic(
+    Map<String, dynamic> response, Map<int, String> shown,
+    Map<int, HomeworkMessage> original, int focus, Set<int> subjects,
+    SubjectRegistry? registry, String timezone, AcademicPlan? plan,
+    WeekAnchor? anchor, List<TimetableSlot> timetable, Set<String?> existing,
+  ) {
+    final items = response['items'];
+    if (items is! List || items.length > 10) {
+      throw const FormatException('Invalid academic recognition batch');
+    }
+    final out = <String, HomeworkCandidate>{};
+    final rejected = <TelegramRecheckFailure>[];
+    final originRejected = response['evidence_rejected'];
+    if (originRejected is int && originRejected > 0) {
+      for (var i = 0; i < originRejected.clamp(0,10); i++) {
+        rejected.add((title:'Пропозиція без підтвердженого джерела', unavailable:false));
+      }
+    }
+    for (final row in items) {
+      if (row is! Map) continue;
+      final kind = AcademicRecognitionKind.read(row['kind']);
+      if (kind == null || !kind.reviewable) continue;
+      final title = row['title'];
+      final evidence = row['evidence'];
+      if (title is! String || title.trim().isEmpty ||
+          title.length > 240 || evidence is! List || evidence.isEmpty || evidence.length > 10) continue;
+      final spans = <int, (int, String)>{};
+      final ids = <int>{};
+      for (final span in evidence) {
+        if (span is! Map || span['source'] is! int ||
+            span['ref'] is! int || span['text'] is! String) break;
+        final id = span['source'] as int;
+        final ref = span['ref'] as int;
+        final text = span['text'] as String;
+        if (text.trim().isEmpty || shown[id]?.contains(text) != true ||
+            !original[id]!.text.contains(text) || spans.containsKey(ref)) break;
+        spans[ref] = (id,text);
+        ids.add(id);
+      }
+      if (spans.length != evidence.length || !ids.contains(focus)) {
+        rejected.add((title:title,unavailable:false));
+        continue;
+      }
+      final id = int.tryParse('${row['subject_id']}');
+      final subject = subjects.contains(id) ? registry?.byId[id]?.name : null;
+      final claim = row['deadline'];
+      final cited = claim is Map && claim['ref'] is int ? spans[claim['ref']] : null;
+      final phrase = cited != null && claim is Map && cited.$1 == claim['source'] && claim['phrase'] is String
+          ? claim['phrase'] as String : null;
+      final others = {
+        for (final item in items.whereType<Map>())
+          if (!identical(item,row) && item['kind'] == 'new_assignment' && item['evidence'] is List)
+            for (final cite in (item['evidence'] as List).whereType<Map>())
+              if (cite['ref'] is int) cite['ref'] as int,
+      };
+      final deadline = claim == null && row['uncertain_deadline'] != true
+          ? recoverRecognitionDeadline(
+              evidence: [for (final entry in spans.entries)
+                if (!others.contains(entry.key)) (entry.value.$2, original[entry.value.$1]?.sentAt)],
+              timezone:timezone,plan:plan,anchor:anchor,slots:timetable,subjectId:subject==null?null:id,subject:subject,
+            )
+          : resolveRecognitionDeadline(
+              phrase:phrase,span:cited?.$2,reference:original[cited?.$1]?.sentAt,
+              timezone:timezone,plan:plan,anchor:anchor,slots:timetable,subjectId:subject==null?null:id,subject:subject,
+            );
+      final work = row['work_id'];
+      final safeWork = work is String && work.length <= 80 &&
+          spans.values.any((span) => academicWorkKey(span.$2).contains(academicWorkKey(work))) ? work : null;
+      final identity = academicWorkKey(safeWork ?? title);
+      if (identity.isEmpty) continue;
+      final key = '${kind.wire}:${id ?? ''}:$identity';
+      // Requirements are the original spans selected by the model. Model
+      // paraphrases can omit or invent deliverables, so they are not saved.
+      final description = spans.values.map((span) => span.$2).toSet().join('\n');
+      final target = row['existing_id'];
+      out.putIfAbsent(key, () => HomeworkCandidate(
+        root: focus, variant: 'qwen:${_clip(key, 145)}', title: title.trim(),
+        description: _clip(description, 12000),
+        subject: subject, deadline: deadline.date, time: deadline.time, deadlineSource: deadline.source,
+        scheduleIntent: deadline.intent, scheduleReference: deadline.reference,
+        academicKind: kind, workId: safeWork, workType: row['work_type'] is String ? row['work_type'] as String : null,
+        existingRecognitionId: target is String && existing.contains(target) ? target : null,
+        confidence: HomeworkConfidence.medium,
+        evidence: {for (final id in ids) id: shown[id]!},
+        recognitionEvidence: spans.values.map((span) => span.$2).toSet().toList(),
+        rules: const ['Qwen · перевірені джерельні фрагменти'],
+        uncertainty: [
+          if (kind != AcademicRecognitionKind.assignment) kind.reviewLabel,
+          if ((claim != null || row['uncertain_deadline'] == true) && deadline.date == null)
+            'Потрібно уточнити термін',
+        ],
+        attachments: {for (final id in ids) ...original[id]!.attachments.keys}.toList(),
+      ));
+    }
+    return (proposals:out.values.toList(),unconfirmed:rejected);
   }
 
   static List<Object?> _proposals(Map<String, dynamic> response) {

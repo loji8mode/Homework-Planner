@@ -34,6 +34,16 @@ json taskToJson(const ExtractedTask& t) {
         sj["assignment_id"] = s.assignmentId.has_value() ? json(*s.assignmentId) : json(nullptr);
         sources.push_back(sj);
     }
+    if (t.academicKind) {
+        j["academic_kind"]=*t.academicKind;
+        j["work_id"]=t.workId ? json(*t.workId) : json(nullptr);
+        if (t.workType) j["work_type"]=*t.workType;
+        j["evidence_text"]=t.evidenceText;
+        j["deadline_phrase"]=t.deadlinePhrase ? json(*t.deadlinePhrase) : json(nullptr);
+        j["deadline_evidence"]=t.deadlineEvidence ? json(*t.deadlineEvidence) : json(nullptr);
+        j["uncertain_deadline"]=t.uncertainDeadline;
+        if (t.existingAcademicId) j["existing_academic_id"]=*t.existingAcademicId;
+    }
     j["sources"] = sources;
     if (!t.attachmentIds.empty()) j["attachment_ids"] = t.attachmentIds;
     return j;
@@ -51,6 +61,16 @@ ExtractedTask taskFromJson(const json& j) {
     if (j.contains("status") && !j["status"].is_null()) t.status = j["status"].get<std::string>();
     t.confidence = j.value("confidence", 0.0);
     t.attachmentIds = j.value("attachment_ids", std::vector<std::string>{});
+    if (j.contains("academic_kind")) {
+        t.academicKind=j["academic_kind"].get<std::string>();
+        if (j["work_id"].is_string()) t.workId=j["work_id"].get<std::string>();
+        if (j.contains("work_type") && j["work_type"].is_string()) t.workType=j["work_type"].get<std::string>();
+        if (j["deadline_phrase"].is_string()) t.deadlinePhrase=j["deadline_phrase"].get<std::string>();
+        if (j["deadline_evidence"].is_string()) t.deadlineEvidence=j["deadline_evidence"].get<std::string>();
+        t.evidenceText=j.value("evidence_text",std::vector<std::string>{});
+        t.uncertainDeadline=j.value("uncertain_deadline",false);
+        if (j.contains("existing_academic_id") && j["existing_academic_id"].is_string()) t.existingAcademicId=j["existing_academic_id"].get<std::string>();
+    }
     if (j.contains("sources")) {
         for (const auto& sj : j["sources"]) {
             TaskSource s;

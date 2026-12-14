@@ -1,4 +1,5 @@
 #include "JobManager.h"
+#include "../processing/AcademicRecognition.h"
 #include "../util/Logger.h"
 #include "../util/IdGen.h"
 #include "../processing/TaskPostProcessor.h"
@@ -249,6 +250,17 @@ void JobManager::processJob(const std::string& jobId) {
         store_.save(job);
         inFlightRequests_.erase(jobId); // drop raw input from memory once done, per privacy design
     };
+
+    if (request.academicRecognition) {
+        auto recognized = recognizeWebsite(*llmClient_,request,config_.maxContextTokens,config_.maxOutputTokens);
+        if (!recognized) {
+            finish(JobStatus::Failed,"llm_invalid_output","The complete material could not be processed.",{});
+            return;
+        }
+        for (auto& task : *recognized) task.taskId=generateId("task");
+        finish(JobStatus::Completed,"","",std::move(*recognized));
+        return;
+    }
 
     LlmCompletionResult llmResult = attemptOnce(prompt);
 

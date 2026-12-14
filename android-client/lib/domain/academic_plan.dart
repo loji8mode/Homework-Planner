@@ -612,6 +612,7 @@ ExtractedTask withAcademicIdentity(
       : null;
   return ExtractedTask(
     serverTaskId: task.serverTaskId,
+    academicEvidence: task.academicEvidence,
     title: task.title,
     confidence: task.confidence,
     sources: task.sources,

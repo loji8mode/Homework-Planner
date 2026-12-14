@@ -81,6 +81,9 @@ class InMemoryOutboxRepository implements OutboxRepository {
       ];
 
   @override
+  Future<List<OutboxJob>> forDocument(String group) async => _jobs.where((job) => job.aliases.documentGroup == group).toList();
+
+  @override
   Future<List<OutboxJob>> recent({int limit = 20}) async =>
       _jobs.reversed.take(limit).toList();
 }

@@ -36,3 +36,7 @@ The unit and widget tests use synthetic data. Third-party login and model access
 Only use educational data covered by the relevant participants’ authorization and platform terms. The Telegram inference routes are available only on a separately configured private service and are absent from public API mode. An internal USB test build requires a trusted loopback route and a separate transfer opt-in. LCloud collection and AI processing require an authorized session and explicit processing consent. The included college host is a reserved example.
 
 Qwen can miss work, confuse announcements with assignments or misread a deadline. Confirm each proposal against its source. See [API](docs/API.md) and [third-party information](docs/THIRD_PARTY.md).
+
+## Recognition 7.6.3
+
+The website workflow supports recognition v2 with source evidence and review. On 200 paired cases, assignment F1 rose from 71.7% to 86.1%; P95 rose from 9.96 s to 20.56 s. The public profile accepts authorized website jobs and denies Telegram routes.

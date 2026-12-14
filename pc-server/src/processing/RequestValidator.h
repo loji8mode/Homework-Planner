@@ -7,6 +7,13 @@
 
 namespace pcserver {
 
+struct ExistingAcademicWork {
+    std::string id;
+    std::string title;
+    std::optional<std::string> subjectId;
+    std::optional<std::string> deadline;
+};
+
 inline constexpr const char* AttachmentProtocol = "1.1.0";
 
 struct AttachmentMetadata {
@@ -48,6 +55,8 @@ struct NormalizedRequest {
     std::optional<std::vector<RegisteredSubject>> subjects;
     std::vector<TelegramMessage> telegramMessages;
     std::vector<WebsitePage> websitePages;
+    bool academicRecognition = false;
+    std::vector<ExistingAcademicWork> existingAcademicWork;
 };
 
 struct ValidationResult {

@@ -3,6 +3,7 @@ add_executable(pc_server_tests
   test_date_resolver.cpp
   test_request_validation.cpp
   test_schema_validation.cpp
+  test_academic_recognition.cpp
   test_auth.cpp
   test_installations.cpp
   test_job_lifecycle.cpp

@@ -8,6 +8,7 @@ struct LlmCompletionRequest {
     std::string jsonSchema;   // JSON Schema (as a JSON string) the output must satisfy
     int maxOutputTokens = 2048;
     double temperature = 0.2; // low temperature: this is extraction, not creative generation
+    std::string systemPrompt;
 };
 
 struct LlmCompletionResult {

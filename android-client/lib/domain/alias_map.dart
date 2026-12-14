@@ -70,6 +70,7 @@ class AliasMap {
     this.websites = const {},
     this.attachments = const {},
     this.sourceTimes = const {},
+    this.documentGroup,
   });
 
   /// alias -> real chat id
@@ -84,12 +85,14 @@ class AliasMap {
 
   /// Local evidence key to timestamp in epoch milliseconds. Never sent to the PC.
   final Map<String, int> sourceTimes;
+  final String? documentGroup;
 
   bool hasTelegram(String alias, String messageId) =>
       messages[alias]?.contains(messageId) ?? false;
 
   Map<String, dynamic> toJson() => {
         'chats': chats,
+        if (documentGroup != null) 'document_group': documentGroup,
         if (sourceTimes.isNotEmpty) 'source_times': sourceTimes,
         if (attachments.isNotEmpty)
           'attachments': {for (final e in attachments.entries)
@@ -109,6 +112,7 @@ class AliasMap {
     final websitesRaw =
         (j['websites'] as Map<String, dynamic>?) ?? <String, dynamic>{};
     return AliasMap(
+      documentGroup: j['document_group'] as String?,
       sourceTimes: Map<String, int>.from(j['source_times'] as Map? ?? const {}),
       attachments: {
         for (final e in (j['attachments'] as Map<String, dynamic>? ?? {}).entries)

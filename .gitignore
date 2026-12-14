@@ -25,3 +25,6 @@
 *.env
 *.log
 *.iml
+
+# Local in-memory test attachment artifacts
+**/:memory:.attachments/

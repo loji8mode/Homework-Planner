@@ -92,6 +92,7 @@ abstract interface class OutboxRepository {
 
   /// Jobs in state pending or submitted, oldest first.
   Future<List<OutboxJob>> unfinished();
+  Future<List<OutboxJob>> forDocument(String group);
 
   /// Newest first.
   Future<List<OutboxJob>> recent({int limit = 20});

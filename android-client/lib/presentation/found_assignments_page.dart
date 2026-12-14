@@ -1,3 +1,4 @@
+import '../domain/academic_recognition.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -248,7 +249,8 @@ class _FoundAssignmentsPageState extends State<FoundAssignmentsPage> {
               subjectId: subject?.id,
               description: TelegramDetection.candidateDescription(candidate),
               deadline: candidate.deadline,
-              evidence: candidate.evidence.values.toList(),
+              evidence: candidate.recognitionEvidence.isEmpty ? candidate.evidence.values.toList() : candidate.recognitionEvidence,
+              canAccept: candidate.academicKind == null || candidate.academicKind == AcademicRecognitionKind.assignment || entry.taskId != null,
               rules: [...candidate.rules, ...candidate.uncertainty],
               pending: _awaitsReview(entry.state),
               taskId: entry.taskId,
@@ -284,6 +286,8 @@ class _FoundAssignmentsPageState extends State<FoundAssignmentsPage> {
       for (final entry in await college.remoteReviews()) {
         final payload = entry.payload;
         final subject = app.registry.byId[payload['subject_id']];
+        final kind = AcademicRecognitionKind.read(payload['academic_kind']);
+        final target = int.tryParse((payload['existing_id'] as String? ?? '').replaceFirst('task_',''));
         rows.add(
           _Proposal(
             source: AssignmentSource.college,
@@ -292,10 +296,15 @@ class _FoundAssignmentsPageState extends State<FoundAssignmentsPage> {
             subjectId: subject?.id,
             description: payload['description'] as String,
             deadline: payload['deadline'] as String?,
-            evidence: entry.evidence,
-            rules: const [],
+            evidence: {...entry.evidence, ...(payload['recognition_evidence'] as List? ?? const []).whereType<String>()}.toList(),
+            rules: [
+              if (kind != null && kind != AcademicRecognitionKind.assignment) kind.reviewLabel,
+              if (payload['uncertain_deadline'] == true || payload['deadline_conflict'] == true) 'Потрібно уточнити термін',
+            ],
+            canAccept: kind == null || kind == AcademicRecognitionKind.assignment || target != null,
+            canApplyDeadline: target != null && payload['deadline_source']=='explicit' && payload['deadline']!=null,
             pending: true,
-            taskId: null,
+            taskId: target,
             attachments: 0,
             save: (edit) => college.decideRemote(
               entry.key,
@@ -304,6 +313,7 @@ class _FoundAssignmentsPageState extends State<FoundAssignmentsPage> {
               description: edit.description,
               deadline: edit.deadline,
               subjectChoice: edit.subject,
+              applyExplicitDeadline: edit.applyDeadline,
             ),
           ),
         );
@@ -372,6 +382,7 @@ class _Proposal {
     required this.attachments,
     required this.save,
     this.canApplyDeadline = false,
+    this.canAccept = true,
   });
   final AssignmentSource source;
   final String title, description;
@@ -379,7 +390,7 @@ class _Proposal {
   final int? subjectId, taskId;
   final int attachments;
   final List<String> evidence, rules;
-  final bool pending, canApplyDeadline;
+  final bool pending, canApplyDeadline, canAccept;
   final Future<bool> Function(_ProposalEdit) save;
 }
 
@@ -425,7 +436,7 @@ class _ProposalEditorState extends State<_ProposalEditor> {
     final row = widget.row;
     final c = context.watch<AppController>();
     String tr(String en, String uk) => sourceText(context, en, uk);
-    final editing = row.pending && row.taskId == null;
+    final editing = row.pending && row.canAccept && row.taskId == null;
     return Scaffold(
       appBar: AppBar(
         title: Text(
@@ -498,6 +509,7 @@ class _ProposalEditorState extends State<_ProposalEditor> {
               ),
             ] else ...[
               Text(row.title, style: Theme.of(context).textTheme.titleLarge),
+              if (row.description.isNotEmpty) Text(row.description),
               if (row.deadline != null)
                 Text(sourceDeadline(context, row.deadline!)),
               if (row.canApplyDeadline)
@@ -546,7 +558,7 @@ class _ProposalEditorState extends State<_ProposalEditor> {
               ),
             if (row.pending) ...[
               const SizedBox(height: 12),
-              FilledButton(
+              if (row.canAccept) FilledButton(
                 onPressed: () {
                   if (!_form.currentState!.validate()) return;
                   Navigator.pop(

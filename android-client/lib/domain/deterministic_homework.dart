@@ -1,3 +1,4 @@
+import 'academic_recognition.dart';
 import 'dart:collection';
 import 'dart:math' as math;
 
@@ -45,6 +46,11 @@ class HomeworkCandidate {
     this.attachments = const [],
     this.cancelled = false,
     this.variant = '',
+    this.academicKind,
+    this.workId,
+    this.workType,
+    this.existingRecognitionId,
+    this.recognitionEvidence = const [],
   });
 
   static const version = 1;
@@ -64,6 +70,9 @@ class HomeworkCandidate {
   final List<String> uncertainty;
   final List<int> attachments;
   final bool cancelled;
+  final AcademicRecognitionKind? academicKind;
+  final String? workId, workType, existingRecognitionId;
+  final List<String> recognitionEvidence;
 
   Map<String, Object?> toJson() => {
     'version': version,
@@ -84,6 +93,11 @@ class HomeworkCandidate {
     'uncertainty': uncertainty,
     'attachments': attachments,
     'cancelled': cancelled,
+    if (academicKind != null) 'academic_kind': academicKind!.wire,
+    if (workId != null) 'work_id': workId,
+    if (workType != null) 'work_type': workType,
+    if (existingRecognitionId != null) 'existing_recognition_id': existingRecognitionId,
+    if (recognitionEvidence.isNotEmpty) 'recognition_evidence': recognitionEvidence,
   };
 
   /// Decoding also checks provenance when the caller supplies the batch.
@@ -164,6 +178,11 @@ class HomeworkCandidate {
       rules: (json['rules'] as List).cast<String>(),
       uncertainty: (json['uncertainty'] as List).cast<String>(),
       cancelled: json['cancelled'] as bool,
+      academicKind: AcademicRecognitionKind.read(json['academic_kind']),
+      workId: json['work_id'] as String?,
+      workType: json['work_type'] as String?,
+      existingRecognitionId: json['existing_recognition_id'] as String?,
+      recognitionEvidence: (json['recognition_evidence'] as List? ?? const []).cast<String>(),
     );
   }
 }

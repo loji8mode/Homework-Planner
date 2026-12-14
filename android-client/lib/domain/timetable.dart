@@ -242,7 +242,7 @@ List<ExtractedTask> applyTimetable(
   if (slots.isEmpty) return tasks;
   return [
     for (final t in tasks)
-      if (t.deadline != null || t.subject == null || !_mentionsNextLesson(t))
+      if (t.academicEvidence != null || t.deadline != null || t.subject == null || !_mentionsNextLesson(t))
         t
       else
         _withTimetableDeadline(
@@ -265,6 +265,7 @@ ExtractedTask _withTimetableDeadline(
   if (date == null) return t;
   return ExtractedTask(
     serverTaskId: t.serverTaskId,
+    academicEvidence: t.academicEvidence,
     subject: t.subject,
     subjectId: t.subjectId,
     scheduleReference: t.scheduleReference,

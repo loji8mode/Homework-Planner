@@ -10,6 +10,7 @@ import '../domain/deterministic_homework.dart';
 import '../data/local/sqlite_academic_store.dart';
 import '../data/local/sqlite_timetable_repository.dart';
 import '../domain/academic_plan.dart';
+import '../domain/academic_recognition.dart';
 
 import '../domain/task.dart';
 import '../domain/timetable.dart';
@@ -339,9 +340,9 @@ class TelegramDetection extends ChangeNotifier {
     WeekAnchor? anchor,
   }) async {
     if (model case final recognizer?) {
-      final changed = await _refreshWithModel(account, recognizer, timezone);
+      final changed = await _refreshWithModel(account, recognizer, timezone, timetable: timetable, anchor: anchor);
       if (account != importAccount) {
-        return await _refreshWithModel(importAccount, recognizer, timezone, limit: 2) || changed;
+        return await _refreshWithModel(importAccount, recognizer, timezone, limit: 2, timetable: timetable, anchor: anchor) || changed;
       }
       return changed;
     }
@@ -525,6 +526,8 @@ class TelegramDetection extends ChangeNotifier {
     TelegramModel recognizer,
     String timezone, {
     int limit = 6,
+    List<TimetableSlot> timetable = const [],
+    WeekAnchor? anchor,
   }) async {
     if (!sourceTransferPermitted || processing || (_retryModelAfter?.isAfter(_now()) ?? false) ||
         !(accountActive?.call(account) ?? true)) {
@@ -541,6 +544,7 @@ class TelegramDetection extends ChangeNotifier {
       final start = await SqliteTelegramInbox.readHistoryStart(_db, account);
       final cutoff = account == importAccount ? 0 : start?.millisecondsSinceEpoch ?? _cutoff;
       final registry = await academic?.registry();
+      final plan = await academic?.loadPlan();
       for (var index = 0; index < limit; index++) {
         if (!(accountActive?.call(account) ?? true) || !await modelEnabled() ||
             await mode() == DetectionMode.off) { break; }
@@ -563,6 +567,8 @@ class TelegramDetection extends ChangeNotifier {
             !await modelEnabled()) { break; }
         final result = await recognizer.recognize(
           focus: snapshot.focus, context: snapshot.context, registry: registry, timezone: timezone,
+          plan: plan, anchor: anchor, timetable: timetable,
+          existing: recognizer.academicProtocol ? await _recentRecognitionContext(snapshot.source,snapshot.focus) : const [],
           canRecheck: () => _modelQueueItemActive(
             _db, account, snapshot.source, snapshot.focus,
           ),
@@ -618,6 +624,21 @@ class TelegramDetection extends ChangeNotifier {
       notifyListeners();
     }
     return changed;
+  }
+
+  Future<List<Map<String, String>>> _recentRecognitionContext(int source, int focus) async {
+    final rows = await _db.query('telegram_detection_candidates',
+      columns:['root_id','payload','task_id'], where:"source_id=? AND root_id<>? AND state IN ('pending','accepted','revised')",
+      whereArgs:[source,focus], orderBy:'updated_at DESC', limit:8);
+    return [
+      for (final (i,row) in rows.indexed)
+        (() {
+          final payload=jsonDecode(row['payload'] as String) as Map;
+          final title=String.fromCharCodes((payload['title'] as String).runes.take(95));
+          return {'id':row['task_id']==null ? 'existing_$i' : 'task_${row['task_id']}','title':title,
+            if(payload['deadline'] is String) 'deadline':payload['deadline'] as String};
+        })(),
+    ];
   }
 
   String _evidenceSnapshot(Map<int, HomeworkMessage> context) => jsonEncode([
@@ -909,6 +930,8 @@ class TelegramDetection extends ChangeNotifier {
             bySubject: true,
           );
           if (taskId == null) {
+            if (candidate.academicKind != null &&
+                candidate.academicKind != AcademicRecognitionKind.assignment) return false;
             taskId = await _create(
               txn,
               entry.source,
@@ -933,6 +956,15 @@ class TelegramDetection extends ChangeNotifier {
             taskId,
             await _evidence(txn, entry.source, chatKey, candidate),
           );
+          if (candidate.academicKind == AcademicRecognitionKind.requirements) {
+            final prior = await txn.query('tasks',columns:['description'],where:'id=?',whereArgs:[taskId]);
+            final body = prior.firstOrNull?['description'] as String? ?? '';
+            final note = candidate.description.trim();
+            if (note.isNotEmpty && !body.contains(note)) {
+              await txn.update('tasks',{'description':[if(body.isNotEmpty) body,note].join('\n\n')},
+                where:'id=?',whereArgs:[taskId]);
+            }
+          }
           if (applyExplicitDeadline &&
               entry.state == 'revised' &&
               candidate.deadlineSource == 'explicit' &&
@@ -968,6 +1000,33 @@ class TelegramDetection extends ChangeNotifier {
     HomeworkCandidate candidate, {
     required bool bySubject,
   }) async {
+    final kind = candidate.academicKind;
+    if (kind != null) {
+      final linked = int.tryParse(candidate.existingRecognitionId?.replaceFirst('task_', '') ?? '');
+      final subject = candidate.subject;
+      final rows = await txn.rawQuery('''
+        SELECT DISTINCT t.id, t.title, t.subject FROM tasks t
+        JOIN task_sources s ON s.task_id=t.id
+        WHERE s.chat_id=? AND s.via_chat_id IS NULL
+          AND (t.id=? OR t.subject IS ?)
+        ORDER BY t.last_seen_at DESC LIMIT 80
+      ''', [chatKey,linked,subject]);
+      final title = academicWorkKey(candidate.title);
+      final compatible = rows.where((row) {
+        if (linked != null && row['id'] == linked &&
+            (subject == null || academicWorkKey(row['subject'] as String?) == academicWorkKey(subject))) return true;
+        return title.isNotEmpty && academicWorkKey(row['title'] as String?) == title;
+      }).toList();
+      if (compatible.length == 1) return compatible.single['id'] as int;
+      if (compatible.isEmpty && kind == AcademicRecognitionKind.assignment &&
+          subject != null && candidate.deadline != null) {
+        final others = await txn.query('tasks', columns: ['id','title'],
+          where: 'subject IS ? AND deadline=?', whereArgs: [subject,candidate.deadline], limit:50);
+        final same = others.where((row) => academicWorkKey(row['title'] as String?) == title).toList();
+        if (same.length == 1) return same.single['id'] as int;
+      }
+      return null;
+    }
     final matchSubject = bySubject || candidate.variant.isNotEmpty;
     final rows = await txn.rawQuery(
       '''

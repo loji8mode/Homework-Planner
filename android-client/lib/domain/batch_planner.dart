@@ -1,5 +1,6 @@
 import 'college.dart';
 import 'dart:convert';
+import 'package:crypto/crypto.dart';
 
 import 'alias_map.dart';
 import 'collected_item.dart';
@@ -19,12 +20,13 @@ DateTime _local(DateTime d) => d.isUtc ? d.toLocal() : d;
 
 class _Entry {
   _Entry.telegram(TelegramItem m, this.text, this.cost)
-      : telegram = m,
+      : window = 0,
+        telegram = m,
         page = null,
         time = _local(m.timestamp),
         tie = m.messageId;
 
-  _Entry.page(WebPageItem p, this.text, this.cost)
+  _Entry.page(WebPageItem p, this.text, this.cost, {this.window = 0})
       : telegram = null,
         page = p,
         time = _local(p.fetchedAt),
@@ -34,6 +36,7 @@ class _Entry {
   final WebPageItem? page;
   final String text;
   final int cost;
+  final int window;
   final DateTime time;
   final String tie;
 
@@ -60,10 +63,12 @@ class BatchPlanner {
     this.byteBudget = 16 * 1024,
     this.perItemOverheadBytes = 120,
     this.maxPagesPerBatch = ServerLimits.maxPages,
+    this.academicRecognition = false,
   });
 
   final int byteBudget;
   final int maxPagesPerBatch;
+  final bool academicRecognition;
 
   /// Rough size of the "[chat_id=... message_id=... ...]" prefix the server
   /// puts in front of every item; counted against the budget.
@@ -88,6 +93,7 @@ class BatchPlanner {
     required List<WebPageItem> pages,
     required List<String> subjectHints,
     List<Map<String, Object>>? approvedSubjects,
+    Map<String,List<Map<String,String>>> existingByPage = const {},
     required String timezone,
     required DateTime now,
   }) {
@@ -105,6 +111,12 @@ class BatchPlanner {
       if (p.siteId.isEmpty || p.pageKey.isEmpty) {
         throw ArgumentError('Web page item without site id or page key');
       }
+      if (academicRecognition && p.siteId == collegeOrigin.host && p.assignmentId == null) {
+        for (final (window,text) in academicDocumentWindows(p.content).indexed) {
+          entries.add(_Entry.page(p, text, utf8Length(text) + perItemOverheadBytes + _metadataCost(p.attachments),window:window));
+        }
+        continue;
+      }
       // Preserve legacy page extraction, including its singleton behavior.
       final overhead = perItemOverheadBytes + _metadataCost(p.attachments);
       final limit = p.attachments.isEmpty
@@ -120,7 +132,8 @@ class BatchPlanner {
       if (a.isTelegram != b.isTelegram) return a.isTelegram ? -1 : 1;
       final t = a.time.compareTo(b.time);
       if (t != 0) return t;
-      return a.tie.compareTo(b.tie);
+      final key = a.tie.compareTo(b.tie);
+      return key == 0 ? a.window.compareTo(b.window) : key;
     });
 
     final hints = _cleanHints(subjectHints);
@@ -134,6 +147,7 @@ class BatchPlanner {
       final full = current.isNotEmpty &&
           (e.dayKey != currentDay ||
               bytes + e.cost > byteBudget ||
+              (academicRecognition && !e.isTelegram && (current.any((row) => row.page?.siteId == collegeOrigin.host) || e.page?.siteId == collegeOrigin.host)) ||
               (e.isTelegram && tgCount >= ServerLimits.maxMessages) ||
               (!e.isTelegram && pageCount >= maxPagesPerBatch));
       if (full) {
@@ -154,7 +168,7 @@ class BatchPlanner {
     }
     if (current.isNotEmpty) chunks.add(current);
 
-    return [for (final c in chunks) _build(c, hints, timezone, _local(now), approvedSubjects)];
+    return [for (final c in chunks) _build(c, hints, timezone, _local(now), approvedSubjects,existingByPage)];
   }
 
   int _textLimit(int limit, int overhead) {
@@ -185,6 +199,7 @@ class BatchPlanner {
     String timezone,
     DateTime now,
     List<Map<String, Object>>? approvedSubjects,
+    Map<String,List<Map<String,String>>> existingByPage,
   ) {
     final telegramEntries = chunk.where((e) => e.isTelegram).toList();
     final pageEntries = chunk.where((e) => !e.isTelegram).toList();
@@ -195,6 +210,7 @@ class BatchPlanner {
       for (var i = 0; i < chatIds.length; i++) chatIds[i]: 'c${i + 1}',
     };
 
+    String? documentGroup;
     final attachments = <String, AttachmentRef>{};
     final sourceTimes = <String, int>{};
     List<Map<String, String>> encodeFiles(List<AttachmentCandidate> files, String parentKey) {
@@ -230,6 +246,9 @@ class BatchPlanner {
       messages.putIfAbsent(alias, () => <String>{}).add(m.messageId);
     }
 
+    final academicBatch = academicRecognition && telegramEntries.isEmpty &&
+        pageEntries.isNotEmpty && pageEntries.every((e) =>
+          e.page!.siteId == collegeOrigin.host && e.page!.assignmentId == null);
     final pageJson = <Map<String, dynamic>>[];
     final websites = <String, WebRef>{};
     var n = 0;
@@ -248,9 +267,18 @@ class BatchPlanner {
         viaMessageId: p.viaMessageId,
         collegeAssignment: p.collegeAssignment,
       );
+      if (academicBatch) {
+        documentGroup = sha256.convert(utf8.encode(jsonEncode([
+          p.siteId,p.pageKey,p.content,
+          p.sourceTimestamp?.millisecondsSinceEpoch,
+          for (final file in p.attachments) [file.localId,file.filename,file.mimeType],
+          approvedSubjects,
+        ]))).toString();
+      }
       final assignment = p.assignmentId;
       final key = 'web|${p.siteId}|${p.pageKey}';
-      sourceTimes[key] = (p.sourceTimestamp ?? p.fetchedAt).millisecondsSinceEpoch;
+      final sourceDate = p.sourceTimestamp ?? (academicBatch ? null : p.fetchedAt);
+      if (sourceDate != null) sourceTimes[key] = sourceDate.millisecondsSinceEpoch;
       pageJson.add({
         'website_id': alias,
         if (!p.keepIdentityLocal && p.attachments.isEmpty && _isHttpUrl(p.pageUrl)) 'page_url': p.pageUrl,
@@ -271,6 +299,9 @@ class BatchPlanner {
       'protocol_version': attachments.isEmpty
           ? ServerLimits.protocolVersion : ServerLimits.attachmentProtocolVersion,
       'current_datetime': formatLocalIsoDateTime(ref),
+      if (academicBatch) 'recognition_version': 2,
+      if (academicBatch && existingByPage[pageEntries.single.page!.pageKey]?.isNotEmpty == true)
+        'existing_assignments': existingByPage[pageEntries.single.page!.pageKey],
       'timezone': timezone,
       if (approvedSubjects != null && telegramEntries.isEmpty && pageEntries.isNotEmpty &&
           pageEntries.every((entry) => entry.page!.siteId == collegeOrigin.host))
@@ -284,7 +315,46 @@ class BatchPlanner {
       request: request,
       aliases: AliasMap(chats: {
         for (final e in chatAlias.entries) e.value: e.key,
-      }, messages: messages, websites: websites, attachments: attachments, sourceTimes: sourceTimes),
+      }, messages: messages, websites: websites, attachments: attachments, sourceTimes: sourceTimes, documentGroup: documentGroup),
     );
   }
+}
+
+/// Ordered windows keep the entire material, reuse a short heading and
+/// preserve neighboring text across the boundary. Byte cuts never split UTF-8.
+List<String> academicDocumentWindows(String material, {int windowBytes = 17500}) {
+  if (windowBytes < 1050) throw ArgumentError.value(windowBytes, 'windowBytes');
+  if (material.trim().isEmpty) return const [];
+  final header = material.split('\n').take(2).where((line) =>
+      line.startsWith('Предмет:') || line.startsWith('Тема заняття:')).join('\n');
+  final heading = header.isEmpty ? '' : '${truncateUtf8(header,320)}\n';
+  final windows = <String>[];
+  var remaining = material;
+  var overlap = '';
+  while (remaining.isNotEmpty) {
+    final prefix = windows.isEmpty ? '' : heading + overlap;
+    var window = truncateUtf8(remaining, windowBytes - utf8Length(prefix));
+    while (utf8Length(jsonEncode(prefix + window)) > windowBytes) {
+      final excess = utf8Length(jsonEncode(prefix + window)) - windowBytes;
+      window = truncateUtf8(window, utf8Length(window) - excess);
+    }
+    if (window.length < remaining.length) {
+      final boundary = window.lastIndexOf('\n');
+      final sentence = window.lastIndexOf('. ');
+      final cut = boundary >= window.length * .68 ? boundary + 1 :
+          sentence >= window.length * .75 ? sentence + 2 : window.length;
+      window = window.substring(0,cut);
+    }
+    windows.add(prefix + window);
+    remaining = remaining.substring(window.length);
+    if (remaining.isEmpty) break;
+    // The overlap is deliberately small so each request progresses through
+    // new material even for documents without paragraph boundaries.
+    final runes = window.runes.toList();
+    var suffix = String.fromCharCodes(runes.skip(runes.length > 190 ? runes.length - 190 : 0));
+    final first = suffix.indexOf('\n');
+    if (first >= 0 && first < suffix.length - 30) suffix = suffix.substring(first + 1);
+    overlap = '$suffix\n';
+  }
+  return windows;
 }

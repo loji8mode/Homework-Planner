@@ -7,3 +7,16 @@
 - Durable jobs reject Telegram payloads. The private Telegram queue is ephemeral. Bearers, evidence and model requests must be kept out of logs and public documentation.
 
 The JSON contracts for durable jobs are in `pc-server/schemas/`. HTTP 202 denotes asynchronous admission or a pending ephemeral result. HTTP 401 indicates expired, revoked or invalid credentials. HTTP 404 can indicate an unavailable route or a job outside the current owner’s scope. HTTP 429 indicates a capacity or admission limit.
+
+## Recognition v2
+
+Submit an ordinary authorized website job with `recognition_version: 2`.
+Keep `telegram_messages` empty. The REST protocol version is still 1.1.0.
+The service returns `academic_kind`, `evidence_text` and, when validated,
+`deadline_phrase` with `deadline_evidence` on an extracted task. The
+client checks the evidence against the source and resolves supported date
+expressions, then puts an AI suggestion in the review list. No model
+response is treated as a user confirmation.
+
+The private Telegram job accepts its own version-2 envelope. Public API
+mode omits the Telegram routes and refuses Telegram content in website jobs.

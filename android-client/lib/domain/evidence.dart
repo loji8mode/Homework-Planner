@@ -17,6 +17,7 @@ List<ExtractedTask> expandParentEvidence(List<ExtractedTask> tasks) => [
         else
           ExtractedTask(
             serverTaskId: t.serverTaskId,
+    academicEvidence: t.academicEvidence,
             subject: t.subject,
     subjectId: t.subjectId,
     scheduleReference: t.scheduleReference,

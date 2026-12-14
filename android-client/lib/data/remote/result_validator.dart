@@ -1,3 +1,4 @@
+import '../../domain/academic_recognition.dart';
 import '../../domain/alias_map.dart';
 import '../../domain/date_utils.dart';
 import '../../domain/task.dart';
@@ -29,6 +30,8 @@ class ResultValidator {
     required String expectedJobId,
     required AliasMap aliases,
     Set<String>? approvedSubjectIds,
+    Map<String, String> materialByAlias = const {},
+    Set<String> approvedExistingIds = const {},
   }) {
     final problems = <String>[];
     void bad(String message) {
@@ -56,7 +59,7 @@ class ResultValidator {
       bad('tasks must be an array');
     } else {
       for (var i = 0; i < rawTasks.length; i++) {
-        final t = _task(rawTasks[i], 'tasks[$i]', aliases, bad, approvedSubjectIds);
+        final t = _task(rawTasks[i], 'tasks[$i]', aliases, bad, approvedSubjectIds, materialByAlias, approvedExistingIds);
         if (t != null) {
           for (final source in t.sources) {
             final id = source.attachmentId;
@@ -132,6 +135,8 @@ class ResultValidator {
     AliasMap aliases,
     void Function(String) bad,
     Set<String>? approvedSubjectIds,
+    Map<String, String> materialByAlias,
+    Set<String> approvedExistingIds,
   ) {
     if (raw is! Map<String, dynamic>) {
       bad('$at must be an object');
@@ -227,8 +232,40 @@ class ResultValidator {
       }
     }
 
+    VerifiedAcademicEvidence? academicEvidence;
+    if (raw.containsKey('academic_kind')) {
+      final kind = AcademicRecognitionKind.read(raw['academic_kind']);
+      final fragments = raw['evidence_text'];
+      final keys = sources.map((source) => source.key).toSet();
+      final texts = [
+        for (final entry in aliases.websites.entries)
+          if (keys.contains('web|${entry.value.siteId}|${entry.value.pageKey}') &&
+              materialByAlias[entry.key] != null) materialByAlias[entry.key]!,
+      ];
+      if (kind == null || fragments is! List || fragments.isEmpty ||
+          fragments.length > 40 || fragments.any((text) =>
+            text is! String || text.trim().isEmpty ||
+            !texts.any((body) => body.contains(text)))) {
+        fail('academic evidence does not belong to the submitted material');
+      } else {
+        final phrase = optionalString('deadline_phrase');
+        final span = optionalString('deadline_evidence');
+        final validDeadline = span != null && phrase != null &&
+            fragments.contains(span) && span.contains(phrase);
+        academicEvidence = VerifiedAcademicEvidence(
+          kind: kind, spans: fragments.cast<String>(),
+          workId: optionalString('work_id'),
+          workType: optionalString('work_type'),
+          existingId: approvedExistingIds.contains(raw['existing_academic_id']) ? raw['existing_academic_id'] as String : null,
+          deadlinePhrase: validDeadline ? phrase : null,
+          deadlineSpan: validDeadline ? span : null,
+          uncertain: raw['uncertain_deadline'] == true || (!validDeadline && (phrase != null || span != null)),
+        );
+      }
+    }
     if (!ok) return null;
     return ExtractedTask(
+      academicEvidence: academicEvidence,
       serverTaskId: (id as String).trim(),
       subject: subject,
       subjectId: subjectId,

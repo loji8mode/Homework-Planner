@@ -1,3 +1,4 @@
+import '../domain/academic_recognition.dart';
 import 'dart:convert';
 import '../data/local/sqlite_academic_store.dart';
 import '../domain/academic_plan.dart';
@@ -158,6 +159,7 @@ class SyncService {
     this.allowSyntheticTelegram = false,
     this.maxWebsitePagesPerBatch = ServerLimits.maxPages,
     this.collegeDetection,
+    this.academicRecognition = false,
     this.academic,
     DateTime Function()? now,
     Future<void> Function(Duration)? sleep,
@@ -189,6 +191,7 @@ class SyncService {
   final bool allowSyntheticTelegram;
   final int maxWebsitePagesPerBatch;
   final CollegeDetection? collegeDetection;
+  final bool academicRecognition;
   final SqliteAcademicStore? academic;
   final DateTime Function() _now;
   final Future<void> Function(Duration) _sleep;
@@ -319,9 +322,26 @@ class SyncService {
 
     }
     final now = _now();
+    final existingByPage = <String,List<Map<String,String>>>{};
+    if (academicRecognition && collegeDetection?.requireAiConsent == true) {
+      final authorized = pages.where((page) => page.siteId==collegeOrigin.host &&
+          (qwenPages?.contains(page.pageKey) ?? false)).map((page)=>page.pageKey).toSet();
+      for (final task in await tasks.all()) {
+        for (final ref in task.sources) {
+          if (task.id == null || ref.siteId != collegeOrigin.host || !authorized.contains(ref.pageKey)) continue;
+          final group = existingByPage.putIfAbsent(ref.pageKey!,()=>[]);
+          if (group.length >= 6 || group.any((work)=>work['id']=='task_${task.id}')) continue;
+          group.add({'id':'task_${task.id}','title':truncateUtf8(task.title,235),
+            if (task.subjectId != null) 'subject_id':'subject_${task.subjectId}',
+            if (task.deadline != null) 'deadline':task.deadline!,
+          });
+        }
+      }
+    }
     final batches = BatchPlanner(
       byteBudget: s.batchByteBudget,
       maxPagesPerBatch: maxWebsitePagesPerBatch,
+      academicRecognition: academicRecognition && collegeDetection?.requireAiConsent == true,
     ).plan(
       telegram: allowSyntheticTelegram ? telegram : const [],
       pages: allowSyntheticTelegram ? pages : pages.where((page) =>
@@ -331,11 +351,24 @@ class SyncService {
             qwenPages.contains(page.pageKey))).toList(),
       subjectHints: hints.take(ServerLimits.maxSubjectHints).toList(),
       approvedSubjects: approvedSubjects,
+      existingByPage: existingByPage,
       timezone: s.timezone,
       now: now,
     );
     final created = <OutboxJob>[];
+    final grouped = <String,List<OutboxJob>>{};
     for (final b in batches) {
+      final group = b.aliases.documentGroup;
+      if (group != null) {
+        final known = grouped[group] ??= await outbox.forDocument(group);
+        final contents = (b.request['website_pages'] as List).single['content'];
+        final identical = known.where((job) =>
+          (job.request['website_pages'] as List).single['content'] == contents).firstOrNull;
+        if (identical != null) {
+          created.add(identical);
+          continue;
+        }
+      }
       created.add(await outbox.add(OutboxJob(
         state: OutboxState.pending,
         request: b.request,
@@ -735,7 +768,7 @@ class SyncService {
       final local = timetableLocalTime(instant, zone);
       if (local != null) references[entry.key] = local;
     }
-    if (job.aliases.sourceTimes.isNotEmpty) return references;
+    if (job.aliases.sourceTimes.isNotEmpty || job.request['recognition_version'] == 2) return references;
 
     // Older jobs have timestamps on the wire but no local epoch map.
     void add(String key, Object? timestamp) {
@@ -775,8 +808,12 @@ class SyncService {
 
   ExtractedTask _resolveAcademicTask(
     ExtractedTask task, AcademicPlan? plan, int? subject, WeekAnchor? anchor,
-    DateTime? reference, OutboxJob job,
+    DateTime? reference, OutboxJob job, List<TimetableSlot> slots,
   ) {
+    final verified = task.academicEvidence;
+    if (verified != null) {
+      return _resolveVerifiedTask(task, verified, plan, subject, anchor, reference, job, slots);
+    }
     final websiteKeys = task.sources
         .where((ref) => ref.type == 'website' && ref.origin == null)
         .map((ref) => ref.key).toSet();
@@ -815,6 +852,35 @@ class SyncService {
     );
   }
 
+  ExtractedTask _resolveVerifiedTask(
+    ExtractedTask task, VerifiedAcademicEvidence verified, AcademicPlan? plan,
+    int? subject, WeekAnchor? anchor, DateTime? reference, OutboxJob job, List<TimetableSlot> slots,
+  ) {
+    final registry = (job.request['subjects'] as List? ?? const []).whereType<Map>();
+    final selected = registry.where((entry) => entry['id'] == 'subject_$subject').firstOrNull;
+    final subjectName = task.subject ?? selected?['name'] as String?;
+    final publication = task.sources.map((source) => job.aliases.sourceTimes[source.key]).nonNulls.firstOrNull;
+    final instant = publication == null ? null : DateTime.fromMillisecondsSinceEpoch(publication, isUtc:true);
+    final zone = job.request['timezone'] as String? ?? 'Europe/Kyiv';
+    final due = verified.deadlinePhrase == null && !verified.uncertain
+        ? recoverRecognitionDeadline(
+            evidence: verified.spans.map((span) => (span,instant)),
+            timezone:zone,plan:plan,anchor:anchor,slots:slots,subjectId:subject,subject:subjectName,
+          )
+        : resolveRecognitionDeadline(
+            phrase:verified.deadlinePhrase,span:verified.deadlineSpan,reference:instant,
+            timezone:zone,plan:plan,anchor:anchor,slots:slots,subjectId:subject,subject:subjectName,
+          );
+    return ExtractedTask(
+      serverTaskId: task.serverTaskId, title: task.title,
+      subjectId: subject, subject: task.subject, confidence: task.confidence,
+      academicEvidence: verified, sources: task.sources, priority: task.priority, status: task.status,
+      deadline: due.date, deadlineSource: due.source,
+      scheduleIntent: due.intent, scheduleReference: due.reference,
+      description: [...verified.spans, if(due.time != null) 'Час здачі: ${due.time}'].join('\n'),
+    );
+  }
+
   int? _subjectFor(SubjectRegistry registry, ExtractedTask task, {required bool trustedWire}) {
     final keys = academicSourceKeys(task.sources).toList();
     final explicit = keys.map((key) => registry.mappings[key]).whereType<int>().toSet();
@@ -838,6 +904,16 @@ class SyncService {
         json,
         expectedJobId: job.serverJobId!,
         aliases: job.aliases,
+        materialByAlias: {
+          if (job.request['recognition_version'] == 2 && collegeDetection?.requireAiConsent == true)
+            for (final page in (job.request['website_pages'] as List? ?? const []).whereType<Map>())
+            if (page['website_id'] is String && page['content'] is String)
+              page['website_id'] as String: page['content'] as String,
+        },
+        approvedExistingIds: {
+          for (final entry in (job.request['existing_assignments'] as List? ?? const []).whereType<Map>())
+            if (entry['id'] is String) entry['id'] as String,
+        },
         approvedSubjectIds: switch (job.request['subjects']) {
           final List subjects => subjects.whereType<Map>().map((subject) => subject['id']).whereType<String>().toSet(),
           _ => null,
@@ -868,10 +944,11 @@ class SyncService {
       final registry = await academic!.registry();
       final refs = _timetableReferences(job);
       final anchor = await timetable?.loadAnchor();
+      final slots = await timetable?.all() ?? const <TimetableSlot>[];
       toMerge = [
         for (final task in toMerge)
           _resolveAcademicTask(task, plan, _subjectFor(registry, task, trustedWire: job.request.containsKey('subjects')),
-            anchor, _referenceFor(task, refs), job),
+            anchor, _referenceFor(task, refs), job, slots),
       ];
     }
     final tt = timetable;
@@ -908,7 +985,19 @@ class SyncService {
     // again, and every step is idempotent.
     await tasks.save(merged.changed);
     final jobId = job.id;
-    if (jobId != null) await collected?.markJobProcessed(jobId);
+    final group = job.aliases.documentGroup;
+    if (jobId != null && collected != null) {
+      if (group == null) {
+        await collected!.markJobProcessed(jobId);
+      } else {
+        final peers = await outbox.forDocument(group);
+        if (peers.every((peer) => peer.id == jobId || peer.state == OutboxState.done)) {
+          for (final peer in peers) {
+            if (peer.id != null) await collected!.markJobProcessed(peer.id!);
+          }
+        }
+      }
+    }
     await outbox.update(job.copyWith(
       state: OutboxState.done,
       clearError: true,
